@@ -1,0 +1,66 @@
+# Watchlist and rules. Edit freely; the scanner reloads on restart.
+# "All markets" = broad coverage of a defined list, not every instrument.
+
+scanner:
+  interval_minutes: 5        # how often the scan runs
+  push_min_score: 60         # alerts at or above this go to Telegram/email/WhatsApp; all go to the dashboard
+  cooldown_minutes: 90       # no repeat alert for the same symbol + kind inside this window
+  baseline_days: 20          # days of history for "normal volume at this time of day"
+
+thresholds:
+  rvol: 3.0                  # volume vs usual for this time of day
+  price_z: 3.0               # bar return vs its own recent volatility
+  day_move_pct: 4.0          # move since session open / 24h
+  funding_abs: 0.0005        # crypto perp funding per 8h (0.05%)
+  oi_change_pct: 8.0         # crypto open interest change over 4h
+  large_trade_usd: 1000000   # single crypto trade notional
+  options_vol_oi: 3.0        # contract volume / open interest
+  options_min_volume: 1000
+  extended_atr: 2.5          # move bigger than this many ATRs = "already extended" warning
+
+# Round-trip cost assumptions used for paper trading and for scoring calls/signals (basis points)
+costs:
+  crypto:  {fee_bps: 10, spread_bps: 4,  slippage_bps: 5}
+  stocks:  {fee_bps: 2,  spread_bps: 3,  slippage_bps: 3}
+  forex:   {fee_bps: 0,  spread_bps: 1.5, slippage_bps: 1}
+  futures: {fee_bps: 1,  spread_bps: 1,  slippage_bps: 2}
+  options: {fee_bps: 30, spread_bps: 150, slippage_bps: 50}
+
+markets:
+  crypto:
+    enabled: true
+    source: ccxt            # public exchange data, no key needed
+    exchange: binance       # spot candles + trades
+    perp_exchange: binanceusdm   # funding + open interest
+    symbols:
+      - {symbol: BTC/USDT, perp: BTC/USDT:USDT}
+      - {symbol: ETH/USDT, perp: ETH/USDT:USDT}
+      - {symbol: SOL/USDT, perp: SOL/USDT:USDT}
+
+  stocks:
+    enabled: true
+    source: yfinance        # or "alpaca" (real-time IEX, free key) -- see README
+    symbols: [AAPL, NVDA, MSFT, TSLA, AMD, SPY, QQQ, IWM, XLE, SAP.DE]
+
+  forex:
+    enabled: true
+    source: oanda           # free practice account; falls back to Yahoo if no key
+    symbols:
+      - {symbol: EUR_USD, yahoo: EURUSD=X}
+      - {symbol: GBP_USD, yahoo: GBPUSD=X}
+      - {symbol: USD_JPY, yahoo: JPY=X}
+      - {symbol: EUR_CHF, yahoo: EURCHF=X}
+
+  futures:
+    enabled: true
+    source: yfinance        # continuous front month, ~10-15 min delayed
+    symbols:
+      - {symbol: ES=F, label: S&P 500 E-mini, roll: quarterly}
+      - {symbol: NQ=F, label: Nasdaq E-mini,  roll: quarterly}
+      - {symbol: CL=F, label: WTI Crude,      roll: monthly}
+      - {symbol: GC=F, label: Gold,           roll: bimonthly}
+
+  options:
+    enabled: true
+    source: yfinance        # delayed chains, snapshot each scan
+    symbols: [SPY, QQQ, NVDA, TSLA, AAPL]

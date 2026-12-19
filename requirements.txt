@@ -1,0 +1,9 @@
+pandas>=2.2
+numpy>=1.26
+fastapi>=0.110
+uvicorn>=0.29
+apscheduler>=3.10,<4
+pyyaml>=6
+requests>=2.31
+ccxt>=4.3
+yfinance>=0.2.40

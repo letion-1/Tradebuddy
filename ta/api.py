@@ -1,0 +1,194 @@
+"""Dashboard + API + scheduler in one process.
+
+    uvicorn ta.api:app --host 0.0.0.0 --port 8080
+"""
+from __future__ import annotations
+
+import csv
+import io
+import logging
+import secrets
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from apscheduler.schedulers.background import BackgroundScheduler
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel
+
+from . import paper, traders
+from .config import env
+from .scanner import Scanner
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+STATIC = Path(__file__).parent / "static"
+scanner: Scanner | None = None
+sched = BackgroundScheduler(timezone="UTC")
+security = HTTPBasic(auto_error=False)
+
+
+def auth(creds: HTTPBasicCredentials | None = Depends(security)):
+    pw = env("DASHBOARD_PASSWORD")
+    if not pw:
+        return
+    if not creds or not (secrets.compare_digest(creds.username, env("DASHBOARD_USER", "admin"))
+                         and secrets.compare_digest(creds.password, pw)):
+        raise HTTPException(401, headers={"WWW-Authenticate": "Basic"})
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    global scanner
+    scanner = Scanner()
+    if env("TA_NO_SCHEDULER") != "1":
+        sched.add_job(scanner.run, "interval", minutes=scanner.s.scan_interval_min,
+                      id="scan", max_instances=1, coalesce=True, next_run_time=__import__("datetime").datetime.now())
+        sched.start()
+    yield
+    if sched.running:
+        sched.shutdown(wait=False)
+
+
+app = FastAPI(title="Trading Assistant", lifespan=lifespan, dependencies=[Depends(auth)])
+
+
+def S() -> Scanner:
+    assert scanner is not None
+    return scanner
+
+
+# ---------------------------------------------------------------- pages
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+# ---------------------------------------------------------------- status & watchlist
+@app.get("/api/status")
+def status():
+    s = S()
+    return {"last_run": s.last_run, "demo": s.s.demo, "interval_min": s.s.scan_interval_min,
+            "push_min_score": s.s.alert_min_score, "errors": s.errors,
+            "channels": {"telegram": bool(env("TELEGRAM_BOT_TOKEN")), "email": bool(env("SMTP_HOST")),
+                         "whatsapp": bool(env("WHATSAPP_TOKEN"))},
+            "keys": {"finnhub": bool(env("FINNHUB_TOKEN")), "oanda": bool(env("OANDA_TOKEN")),
+                     "alpaca": bool(env("ALPACA_KEY_ID"))}}
+
+
+@app.get("/api/watchlist")
+def watchlist():
+    s = S()
+    out = []
+    for i in s.s.instruments:
+        p = s.db.one("SELECT price, ts FROM prices WHERE instrument_key=?", (i.key,))
+        last = s.db.one("SELECT score, headline, detected_at FROM alerts WHERE instrument_key=?"
+                        " ORDER BY detected_at DESC LIMIT 1", (i.key,))
+        out.append({"key": i.key, "market": i.market, "symbol": i.symbol, "label": i.label, "source": i.source,
+                    "price": p and p["price"], "price_ts": p and p["ts"], "last_alert": last,
+                    "error": s.errors.get(i.key)})
+    return out
+
+
+@app.post("/api/scan")
+def scan_now():
+    alerts = S().run()
+    return {"alerts": len(alerts)}
+
+
+# ---------------------------------------------------------------- alerts
+@app.get("/api/alerts")
+def alerts(market: str | None = None, min_score: float = 0, limit: int = 100):
+    sql, p = "SELECT * FROM alerts WHERE score >= ?", [min_score]
+    if market:
+        sql += " AND market = ?"
+        p.append(market)
+    rows = S().db.query(sql + " ORDER BY detected_at DESC LIMIT ?", p + [limit])
+    for r in rows:
+        r["outcomes"] = S().db.query("SELECT horizon, ret_pct, ret_after_cost_pct FROM alert_outcomes"
+                                     " WHERE alert_id=?", (r["id"],))
+    return rows
+
+
+@app.get("/api/signals/stats")
+def signal_stats():
+    return paper.signal_stats(S().db)
+
+
+# ---------------------------------------------------------------- traders
+class CallIn(BaseModel):
+    trader: str
+    market: str
+    strategy: str
+    symbol: str
+    direction: str
+    horizon_hours: float = 24
+    ref_price: float | None = None
+    called_at: str | None = None
+    stop: float | None = None
+    target: float | None = None
+    source_url: str | None = None
+    note: str | None = None
+
+
+def _add(c: CallIn) -> int:
+    ref = c.ref_price or S().db.get_price(f"{c.market}:{c.symbol}")
+    if not ref:
+        raise HTTPException(400, "No reference price: give ref_price, or add the symbol to the watchlist")
+    data = c.model_dump()
+    data["ref_price"] = ref
+    try:
+        return traders.add_call(S().db, **data)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/traders/calls")
+def add_call(c: CallIn):
+    return {"id": _add(c)}
+
+
+@app.post("/api/traders/import")
+def import_calls(body: dict):
+    """CSV text with header: trader,market,strategy,symbol,direction,horizon_hours,ref_price,called_at,source_url"""
+    n = 0
+    for row in csv.DictReader(io.StringIO(body.get("csv", ""))):
+        row = {k: (v or None) for k, v in row.items() if k}
+        _add(CallIn(**row))
+        n += 1
+    return {"imported": n}
+
+
+@app.get("/api/traders/calls")
+def list_calls(limit: int = 200):
+    return S().db.query("SELECT * FROM trader_calls ORDER BY called_at DESC LIMIT ?", (limit,))
+
+
+@app.get("/api/traders/leaderboard")
+def leaderboard(market: str | None = None, strategy: str | None = None):
+    return {"label": traders.LABEL, "rows": traders.leaderboard(S().db, market, strategy)}
+
+
+# ---------------------------------------------------------------- paper portfolio
+class OrderIn(BaseModel):
+    instrument_key: str
+    side: str
+    qty: float
+    alert_id: int | None = None
+    note: str | None = None
+
+
+@app.post("/api/paper/orders")
+def place(o: OrderIn):
+    try:
+        return paper.place_order(S().db, S().s.costs, **o.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.get("/api/paper")
+def portfolio():
+    db = S().db
+    return {**paper.summary(db),
+            "orders": db.query("SELECT * FROM paper_orders ORDER BY created_at DESC LIMIT 100"),
+            "equity_curve": db.query("SELECT * FROM equity_curve ORDER BY ts DESC LIMIT 2000")[::-1]}
