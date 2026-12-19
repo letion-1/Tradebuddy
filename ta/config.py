@@ -50,6 +50,23 @@ class Settings:
     costs: dict = field(default_factory=dict)
 
 
+def _use_mt5_prices(instruments: list[Instrument]) -> None:
+    """Instruments your broker offers read real-time prices from MT5, falling back to their normal source."""
+    from .live.symbols import mt5_symbol
+    from .live.trader import load_live_config
+    live = load_live_config()
+    if not live.get("use_mt5_prices", True):
+        return
+    markets = live.get("mt5_price_markets", ["forex", "futures"])
+    for inst in instruments:
+        if inst.market not in markets:
+            continue
+        sym = mt5_symbol(live, inst.key)
+        if sym:
+            inst.extra.update(mt5=sym, fallback_source=inst.source)
+            inst.source = "mt5"
+
+
 def load_settings(path: Path | None = None) -> Settings:
     path = path or Path(env("TA_WATCHLIST", str(ROOT / "config" / "watchlist.yaml")))
     cfg = yaml.safe_load(path.read_text())
@@ -68,6 +85,9 @@ def load_settings(path: Path | None = None) -> Settings:
                 symbol=sym, market=market, source=source,
                 label=item.pop("label", sym), extra=item,
             ))
+
+    if not demo:
+        _use_mt5_prices(instruments)
 
     s = cfg.get("scanner", {})
     return Settings(

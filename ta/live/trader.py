@@ -14,7 +14,8 @@ import yaml
 
 from ..config import ROOT, env
 from ..db import DB
-from .mt5_broker import BrokerError, MT5Broker
+from .mt5_broker import BrokerError, MT5Broker, shared_broker
+from .symbols import mt5_symbol
 from .risk import Limits, check_order, daily_limit_hit, daily_loss, normalize_volume
 
 log = logging.getLogger("live")
@@ -49,8 +50,8 @@ class LiveTrader:
         self.db = db
         self.cfg = cfg if cfg is not None else load_live_config()
         self.lim = Limits.from_dict(self.cfg.get("limits"))
-        self.broker = broker or MT5Broker(magic=int(self.cfg.get("magic", 551177)),
-                                          deviation=int(self.cfg.get("deviation_points", 20)))
+        self.broker = broker or shared_broker(magic=int(self.cfg.get("magic", 551177)),
+                                              deviation=int(self.cfg.get("deviation_points", 20)))
         with db.lock:
             db.conn.executescript(SCHEMA)
             db.conn.commit()
@@ -98,11 +99,7 @@ class LiveTrader:
 
     # ------------------------------------------------------------ symbols
     def mt5_symbol(self, instrument_key: str) -> str | None:
-        market, sym = instrument_key.split(":", 1)
-        mapped = (self.cfg.get("symbols") or {}).get(instrument_key)
-        if not mapped and market == "forex":
-            mapped = sym.replace("_", "").replace("/", "")
-        return f"{mapped}{self.cfg.get('symbol_suffix') or ''}" if mapped else None
+        return mt5_symbol(self.cfg, instrument_key)
 
     # ------------------------------------------------------------ proposals
     def propose_from_alert(self, alert: Any) -> int | None:

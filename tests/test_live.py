@@ -143,3 +143,76 @@ def test_unmapped_symbol_is_never_proposed(setup):
     lt, _ = setup
     with pytest.raises(ValueError):
         lt.propose("stocks:AAPL", "buy")
+
+
+# ---------------------------------------------------------------- MT5 price source
+import time as _time
+
+from ta.models import Instrument
+from ta.sources.mt5 import MT5Source
+
+
+class FakeRatesMT5(FakeMT5):
+    OFFSET = 2 * 3600   # broker server runs at UTC+2
+
+    def symbol_info(self, s):
+        return None if s == "NOPE" else super().symbol_info(s)
+
+    def symbol_info_tick(self, s):
+        return NS(bid=self.bid, ask=self.ask, time=int(_time.time()) + self.OFFSET)
+
+    def copy_rates_from_pos(self, sym, tf, start, count):
+        now = (int(_time.time()) // 300) * 300 + self.OFFSET
+        return [{"time": now - 300 * i, "open": 1.1, "high": 1.11, "low": 1.09, "close": 1.1 + i * 1e-5,
+                 "tick_volume": 100 + i, "real_volume": 0} for i in range(count)][::-1]
+
+
+class StubFallback:
+    def bars(self, inst, interval_min, days):
+        import pandas as pd
+        df = pd.DataFrame({"open": [1.0], "high": [1.0], "low": [1.0], "close": [1.0], "volume": [0.0]},
+                          index=pd.to_datetime(["2026-12-19"], utc=True))
+        df.attrs.update(tz="UTC", delay_min=10, volume_note="yahoo")
+        return df
+
+
+def test_mt5_source_converts_server_time_to_utc():
+    src = MT5Source(MT5Broker(FakeRatesMT5()))
+    df = src.bars(Instrument("EUR_USD", "forex", "mt5", extra={"mt5": "EURUSD"}), 5, 1)
+    assert len(df) == 288 and df.attrs["delay_min"] == 0
+    assert abs((pd_now() - df.index[-1]).total_seconds()) < 600   # last bar is now, not 2h in the future
+    assert "tick count" in df.attrs["volume_note"]
+
+
+def pd_now():
+    import pandas as pd
+    return pd.Timestamp.now(tz="UTC")
+
+
+def test_mt5_source_falls_back_when_terminal_missing(monkeypatch):
+    class Broken(FakeRatesMT5):
+        def initialize(self, **kw): return False
+    src = MT5Source(MT5Broker(Broken()))
+    monkeypatch.setattr(src, "_fallback", lambda inst: StubFallback())
+    inst = Instrument("ES=F", "futures", "mt5", extra={"mt5": "US500", "fallback_source": "yfinance"})
+    df = src.bars(inst, 5, 1)
+    assert df.attrs["delay_min"] == 10 and "MT5 prices unavailable" in df.attrs["volume_note"]
+    assert src.down_until > _time.time()          # paused, so the next scan doesn't wait on MT5 again
+    assert inst.key in src.fell_back
+
+
+def test_unknown_symbol_falls_back_without_pausing_mt5(monkeypatch):
+    src = MT5Source(MT5Broker(FakeRatesMT5()))
+    monkeypatch.setattr(src, "_fallback", lambda inst: StubFallback())
+    src.bars(Instrument("X", "futures", "mt5", extra={"mt5": "NOPE"}), 5, 1)
+    assert src.down_until == 0
+
+
+def test_settings_route_forex_and_futures_to_mt5(monkeypatch):
+    monkeypatch.delenv("TA_DEMO", raising=False)
+    from ta.config import load_settings
+    by_key = {i.key: i for i in load_settings().instruments}
+    assert by_key["forex:EUR_USD"].source == "mt5" and by_key["forex:EUR_USD"].extra["mt5"] == "EURUSD"
+    assert by_key["futures:ES=F"].extra["fallback_source"] == "yfinance"
+    assert by_key["crypto:BTC/USDT"].source == "ccxt"
+    assert by_key["options:SPY"].source == "yfinance"

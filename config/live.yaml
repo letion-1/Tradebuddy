@@ -7,6 +7,12 @@
 # Real-money accounts are refused unless allow_real_account is true AND LIVE_ALLOW_REAL=1 is in .env.
 
 enabled: false
+
+# Prices: instruments with an MT5 symbol below read real-time bars from your MT5 terminal
+# instead of Yahoo/OANDA. Works even with trading off. If MT5 isn't running, the normal source is used.
+use_mt5_prices: true
+mt5_price_markets: [forex, futures]  # crypto stays on Binance (real-time, real volume); stocks on Alpaca/Yahoo
+mt5_server_utc_offset_hours: auto   # broker server clock vs UTC; "auto" learns it from live ticks
 allow_real_account: false     # leave false until the demo record is good enough to justify it
 require_approval: true        # every trade waits for you to press Approve on the dashboard
 

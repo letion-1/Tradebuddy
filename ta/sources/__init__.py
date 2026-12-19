@@ -22,4 +22,9 @@ def get_source(name: str) -> Source:
     if name == "alpaca":
         from .broker_apis import AlpacaSource
         return AlpacaSource()
+    if name == "mt5":
+        from ..live.trader import load_live_config
+        from .mt5 import MT5Source
+        off = load_live_config().get("mt5_server_utc_offset_hours")
+        return MT5Source(fallback_offset_h=None if off in (None, "auto") else float(off))
     raise ValueError(f"Unknown source: {name}")
