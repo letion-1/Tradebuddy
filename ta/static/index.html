@@ -346,7 +346,7 @@ $("#live-form").onsubmit = async ev => { ev.preventDefault(); const f = new Form
   const body = {instrument_key:f.get("instrument_key"), side:f.get("side")}; if(f.get("volume")) body.volume = +f.get("volume");
   try{ const r = await post("/api/live/proposals", body); toast(`Proposal #${r.id} created`) } catch(e){ toast(e.message) } loadLive() };
 
-async function header(){ try{ const s = await api("/api/status"); $("#lastrun").textContent = s.last_run ? "Last scan "+t(s.last_run) : "First scan running"; }catch(e){} }
+async function header(){ try{ const s = await api("/api/status"); $("#lastrun").textContent = s.running ? "Scanning…" : s.last_run ? "Last scan "+t(s.last_run) : s.next_run ? "First scan at "+t(s.next_run) : "Waiting for first scan"; }catch(e){} }
 
 $("#scanbtn").onclick = async () => { $("#scanbtn").disabled = true; toast("Scanning"); try{ const r = await post("/api/scan",{}); toast(`${r.alerts} new alerts`) } finally { $("#scanbtn").disabled = false; load() } };
 $("#f-market").onchange = $("#f-score").onchange = loadAlerts; $("#lb-market").onchange = loadTraders;
