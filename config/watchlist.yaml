@@ -39,7 +39,7 @@ markets:
 
   stocks:
     enabled: true
-    source: yfinance        # or "alpaca" (real-time IEX, free key) -- see README
+    source: alpaca          # real-time with free Alpaca keys in .env; uses Yahoo until then
     symbols: [AAPL, NVDA, MSFT, TSLA, AMD, SPY, QQQ, IWM, XLE, SAP.DE]
 
   forex:

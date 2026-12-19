@@ -104,7 +104,7 @@ def _effective_source(name: str, inst=None) -> str:
     if name == "oanda" and not env("OANDA_TOKEN"):
         return "yfinance (no OANDA key)"
     if name == "alpaca" and not env("ALPACA_KEY_ID"):
-        return "alpaca (no key set)"
+        return "yfinance (no Alpaca key yet)"
     return name
 
 
