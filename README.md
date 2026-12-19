@@ -40,6 +40,10 @@ TA_DEMO=1 uvicorn ta.api:app --port 8080     # try it with synthetic data first
 uvicorn ta.api:app --host 0.0.0.0 --port 8080   # live
 ```
 
+### On Windows: double-click `Tradebuddy.bat`
+
+It pulls the latest `main` from GitHub, installs any new packages, opens the dashboard and starts the app. `.env`, `data\` and `.venv\` are left alone. It needs Git for Windows and the folder to be a git clone of this repo; without those it skips the update and just starts.
+
 ### On Windows (PowerShell)
 
 ```powershell
