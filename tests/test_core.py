@@ -119,3 +119,16 @@ def test_backtest_runs_out_of_sample():
     df = DemoSource().bars(Instrument("BTC/USDT", "crypto", "demo"), 5, 40)
     res = walk_forward(df, 0.3)
     assert "unseen_test" in res or "error" in res
+
+
+def test_dotenv_strips_inline_comments(tmp_path, monkeypatch):
+    from ta.config import _load_dotenv
+    f = tmp_path / ".env"
+    f.write_text('\ufeffTB_A=abc123   # a comment\nTB_B=\t# only a comment\nTB_C="x # y"\nTB_D=p#ss\n', encoding="utf-8")
+    for k in ("TB_A", "TB_B", "TB_C", "TB_D"):
+        monkeypatch.delenv(k, raising=False)
+    _load_dotenv(f)
+    assert os.environ["TB_A"] == "abc123"
+    assert os.environ["TB_B"] == ""
+    assert os.environ["TB_C"] == "x # y"
+    assert os.environ["TB_D"] == "p#ss"

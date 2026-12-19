@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -15,12 +16,17 @@ ROOT = Path(__file__).resolve().parent.parent
 def _load_dotenv(path: Path) -> None:
     if not path.exists():
         return
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         k, v = line.split("=", 1)
-        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+        v = v.strip()
+        if v[:1] in ('"', "'") and v[:1] in v[1:]:
+            v = v[1:v.index(v[0], 1)]          # quoted value: keep everything inside the quotes
+        else:
+            v = "" if v.startswith("#") else re.split(r"\s+#", v, maxsplit=1)[0].strip()   # drop "  # comment"
+        os.environ.setdefault(k.strip(), v)
 
 
 _load_dotenv(ROOT / ".env")

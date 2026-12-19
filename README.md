@@ -1,4 +1,4 @@
-# Trading Assistant v1
+# Tradebuddy
 
 Scans a defined watchlist across crypto, stocks/ETFs, forex, futures and options. It flags unusual activity, investigates each event, ranks it and alerts you. It also tracks other traders' calls and keeps a paper portfolio, so you can measure whether any of it actually helps. It never places real trades.
 
@@ -40,19 +40,31 @@ TA_DEMO=1 uvicorn ta.api:app --port 8080     # try it with synthetic data first
 uvicorn ta.api:app --host 0.0.0.0 --port 8080   # live
 ```
 
+### On Windows (PowerShell)
+
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env          # then edit it: notepad .env
+uvicorn ta.api:app --port 8080
+```
+
+Set `TA_DEMO=1` in `.env` for demo data, `TA_DEMO=0` for live. Open http://127.0.0.1:8080. A variable set in the terminal (for example `$env:TA_DEMO=1`) wins over `.env`, so open a new window after changing modes.
+
 Open `http://<server>:8080`. Put it behind nginx/Caddy with HTTPS before exposing it.
 
-systemd unit (`/etc/systemd/system/trading-assistant.service`):
+systemd unit (`/etc/systemd/system/tradebuddy.service`):
 
 ```ini
 [Unit]
-Description=Trading Assistant
+Description=Tradebuddy
 After=network-online.target
 
 [Service]
-WorkingDirectory=/opt/trading-assistant
-EnvironmentFile=/opt/trading-assistant/.env
-ExecStart=/opt/trading-assistant/.venv/bin/uvicorn ta.api:app --host 127.0.0.1 --port 8080
+WorkingDirectory=/opt/tradebuddy
+EnvironmentFile=/opt/tradebuddy/.env
+ExecStart=/opt/tradebuddy/.venv/bin/uvicorn ta.api:app --host 127.0.0.1 --port 8080
 Restart=always
 
 [Install]

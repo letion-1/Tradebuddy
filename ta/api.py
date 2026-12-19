@@ -50,7 +50,7 @@ async def lifespan(_: FastAPI):
         sched.shutdown(wait=False)
 
 
-app = FastAPI(title="Trading Assistant", lifespan=lifespan, dependencies=[Depends(auth)])
+app = FastAPI(title="Tradebuddy", lifespan=lifespan, dependencies=[Depends(auth)])
 
 
 def S() -> Scanner:
