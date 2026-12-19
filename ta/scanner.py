@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
@@ -28,6 +29,8 @@ class Scanner:
         self.bars: dict[str, pd.DataFrame] = {}
         self.errors: dict[str, str] = {}
         self.last_run: str | None = None
+        self.running = False
+        self._lock = threading.Lock()
         self.live = None   # LiveTrader, attached by the API process when MT5 trading is configured
 
     # ------------------------------------------------------------ price helpers
@@ -103,7 +106,19 @@ class Scanner:
 
     # ------------------------------------------------------------ full run
     def run(self) -> list[Alert]:
+        if not self._lock.acquire(blocking=False):
+            log.info("scan already running, skipped")
+            return []
+        self.running = True
+        try:
+            return self._run()
+        finally:
+            self.running = False
+            self._lock.release()
+
+    def _run(self) -> list[Alert]:
         alerts: list[Alert] = []
+        log.info("scan started: %d instruments", len(self.s.instruments))
 
         def work(inst: Instrument):
             try:

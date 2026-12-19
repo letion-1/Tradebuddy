@@ -9,6 +9,7 @@ import io
 import logging
 import secrets
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -22,7 +23,12 @@ from .config import env
 from .live import LiveTrader
 from .scanner import Scanner
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+LOG_FILE = Path(env("TA_LOG", str(Path(__file__).resolve().parent.parent / "data" / "tradebuddy.log")))
+LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s",
+                    handlers=[logging.StreamHandler(), logging.FileHandler(LOG_FILE, encoding="utf-8")])
+# The 30-second MT5 guard would flood the log with "Running job" lines; keep only scheduler warnings.
+logging.getLogger("apscheduler").setLevel(logging.WARNING)
 STATIC = Path(__file__).parent / "static"
 scanner: Scanner | None = None
 live: LiveTrader | None = None
@@ -47,7 +53,7 @@ async def lifespan(_: FastAPI):
     scanner.live = live
     if env("TA_NO_SCHEDULER") != "1":
         sched.add_job(scanner.run, "interval", minutes=scanner.s.scan_interval_min,
-                      id="scan", max_instances=1, coalesce=True, next_run_time=__import__("datetime").datetime.now())
+                      id="scan", max_instances=1, coalesce=True, next_run_time=datetime.now(timezone.utc))
         sched.add_job(live.guard, "interval", seconds=30, id="live_guard", max_instances=1, coalesce=True)
         sched.start()
     yield
@@ -78,12 +84,23 @@ def index():
 @app.get("/api/status")
 def status():
     s = S()
-    return {"last_run": s.last_run, "demo": s.s.demo, "interval_min": s.s.scan_interval_min,
+    job = sched.get_job("scan") if sched.running else None
+    nxt = job.next_run_time.isoformat() if job and job.next_run_time else None
+    return {"last_run": s.last_run, "next_run": nxt, "running": s.running, "demo": s.s.demo,
+            "interval_min": s.s.scan_interval_min,
             "push_min_score": s.s.alert_min_score, "errors": s.errors,
             "channels": {"telegram": bool(env("TELEGRAM_BOT_TOKEN")), "email": bool(env("SMTP_HOST")),
                          "whatsapp": bool(env("WHATSAPP_TOKEN"))},
             "keys": {"finnhub": bool(env("FINNHUB_TOKEN")), "oanda": bool(env("OANDA_TOKEN")),
                      "alpaca": bool(env("ALPACA_KEY_ID"))}}
+
+
+def _effective_source(name: str) -> str:
+    if name == "oanda" and not env("OANDA_TOKEN"):
+        return "yfinance (no OANDA key)"
+    if name == "alpaca" and not env("ALPACA_KEY_ID"):
+        return "alpaca (no key set)"
+    return name
 
 
 @app.get("/api/watchlist")
@@ -94,7 +111,7 @@ def watchlist():
         p = s.db.one("SELECT price, ts FROM prices WHERE instrument_key=?", (i.key,))
         last = s.db.one("SELECT score, headline, detected_at FROM alerts WHERE instrument_key=?"
                         " ORDER BY detected_at DESC LIMIT 1", (i.key,))
-        out.append({"key": i.key, "market": i.market, "symbol": i.symbol, "label": i.label, "source": i.source,
+        out.append({"key": i.key, "market": i.market, "symbol": i.symbol, "label": i.label, "source": _effective_source(i.source),
                     "price": p and p["price"], "price_ts": p and p["ts"], "last_alert": last,
                     "error": s.errors.get(i.key)})
     return out
