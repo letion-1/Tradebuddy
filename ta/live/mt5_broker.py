@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -58,6 +59,7 @@ class MT5Broker:
         self.deviation = deviation
         self.lock = threading.RLock()
         self.connected = False
+        self.server_offset_s: int | None = None   # broker server clock minus UTC, learned from live ticks
 
     # ------------------------------------------------------------ plumbing
     @property
@@ -85,6 +87,7 @@ class MT5Broker:
             if env("MT5_LOGIN"):
                 kw.update(login=int(env("MT5_LOGIN")), password=env("MT5_PASSWORD", ""),
                           server=env("MT5_SERVER", ""))
+            kw["timeout"] = 10_000   # ms; don't hang a scan if the terminal is slow or closed
             if not self.mt5.initialize(**kw):
                 raise BrokerError(f"Could not connect to the MT5 terminal: {self._err()}. "
                                   "Is MetaTrader 5 open and logged in?")
@@ -130,6 +133,42 @@ class MT5Broker:
                     "volume_min": info.volume_min, "volume_max": info.volume_max, "volume_step": info.volume_step,
                     "stops_level": getattr(info, "trade_stops_level", 0),
                     "filling_mode": getattr(info, "filling_mode", 0)}
+
+    def learn_server_offset(self, tick_time: int) -> None:
+        """MT5 stamps ticks and bars in the broker's server time (often UTC+2/+3). A fresh tick tells us the offset:
+        round (tick time - real UTC) to the nearest half hour. Stale ticks (market closed) are ignored."""
+        diff = tick_time - time.time()
+        rounded = round(diff / 1800) * 1800
+        if abs(diff - rounded) < 300 and abs(rounded) <= 14 * 3600:
+            self.server_offset_s = int(rounded)
+
+    def rates(self, symbol: str, timeframe_min: int, count: int, fallback_offset_h: float | None = None):
+        """Latest `count` bars as a list of dicts with a UTC epoch 'ts'. Raises BrokerError if unavailable."""
+        with self.lock:
+            self.connect()
+            info = self.mt5.symbol_info(symbol)
+            if info is None:
+                raise BrokerError(f"Symbol {symbol} not found at this broker")
+            if not info.visible:
+                self.mt5.symbol_select(symbol, True)
+            tick = self.mt5.symbol_info_tick(symbol)
+            if tick is not None and tick.time:
+                self.learn_server_offset(int(tick.time))
+            tf = getattr(self.mt5, f"TIMEFRAME_M{timeframe_min}", timeframe_min)
+            raw = self.mt5.copy_rates_from_pos(symbol, tf, 0, count)
+            if raw is None or len(raw) == 0:
+                raise BrokerError(f"No bars for {symbol}: {self._err()}")
+            offset = self.server_offset_s
+            if offset is None:
+                if fallback_offset_h is None:
+                    raise BrokerError("Can't tell the broker's server time zone yet (no live ticks). "
+                                      "Set mt5_server_utc_offset_hours in config/live.yaml")
+                offset = int(fallback_offset_h * 3600)
+            names = raw.dtype.names if hasattr(raw, "dtype") else raw[0].keys()
+            use_real = "real_volume" in names and sum(float(r["real_volume"]) for r in raw) > 0
+            return [{"ts": int(r["time"]) - offset, "open": float(r["open"]), "high": float(r["high"]),
+                     "low": float(r["low"]), "close": float(r["close"]),
+                     "volume": float(r["real_volume"] if use_real else r["tick_volume"])} for r in raw], use_real
 
     def positions(self) -> list[dict]:
         """Open positions opened by this tool (matching magic number) only."""
@@ -205,3 +244,18 @@ class MT5Broker:
                 "type_time": self.c("ORDER_TIME_GTC"), "type_filling": self._filling(sym),
             }
             return self._send(req)
+
+
+_shared: MT5Broker | None = None
+_shared_lock = threading.Lock()
+
+
+def shared_broker(magic: int = 551177, deviation: int = 20) -> MT5Broker:
+    """One connection per process: the MetaTrader5 package can only talk to one terminal at a time."""
+    global _shared
+    with _shared_lock:
+        if _shared is None:
+            _shared = MT5Broker(magic=magic, deviation=deviation)
+        else:
+            _shared.magic, _shared.deviation = magic, deviation
+        return _shared

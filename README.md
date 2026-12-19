@@ -99,6 +99,12 @@ Thresholds are picked on the first 70% of history and judged only on the last 30
 
 The assistant can place trades through **MetaTrader 5** with the official `MetaTrader5` Python package. MT4 has no official API, so it is not supported. The package only runs on **Windows**, and it talks to an MT5 terminal that is open and logged in on the same PC. So for live trading, run the whole app on that Windows PC (or a Windows VPS) instead of a Linux server.
 
+### Real-time prices from MT5
+
+Forex and futures in the watchlist read their 5-minute bars from your MT5 terminal whenever it is running, so alerts use the same real-time prices you would trade on. This works even with trading switched off. Futures map to your broker's index and commodity CFDs (`US500`, `XAUUSD` ...), so prices differ a little from the exchange contract. Volume is your broker's tick count, compared only with itself.
+
+If MT5 is closed or a symbol isn't found, that instrument uses its normal source (Yahoo/OANDA, possibly delayed) and the Watchlist tab says so. Crypto stays on Binance and stocks on Alpaca/Yahoo; change `mt5_price_markets` in `config/live.yaml` to alter that, or set `use_mt5_prices: false` to switch it off.
+
 ### How a trade happens
 
 1. An alert scores at or above `propose_min_score` (default 70) on an instrument that has an MT5 symbol mapping.
