@@ -224,7 +224,7 @@ async function quickOrder(key, side, alertId){
 async function loadWatch(){
   const rows = await api("/api/watchlist");
   $("#watch-table").innerHTML = `<tr><th>Market</th><th>Symbol</th><th>Source</th><th class="n">Last</th><th>Updated</th><th>Last alert</th><th>Problem</th></tr>` +
-    rows.map(r => `<tr><td>${r.market}</td><td>${esc(r.label)}</td><td class="muted">${r.source}</td><td class="n">${num(r.price,5)}</td>
+    rows.map(r => `<tr><td>${r.market}</td><td>${esc(r.label)}</td><td class="muted" title="${esc(r.source_detail||"")}">${esc(r.source)}</td><td class="n">${num(r.price,5)}</td>
       <td class="muted">${t(r.price_ts)}</td><td>${r.last_alert?`${Math.round(r.last_alert.score)} · ${esc(r.last_alert.headline)}`:""}</td>
       <td class="down">${esc(r.error||"")}</td></tr>`).join("");
   $("#order-key").innerHTML = rows.map(r => `<option value="${r.key}">${esc(r.key)}</option>`).join("");

@@ -132,3 +132,22 @@ def test_dotenv_strips_inline_comments(tmp_path, monkeypatch):
     assert os.environ["TB_B"] == ""
     assert os.environ["TB_C"] == "x # y"
     assert os.environ["TB_D"] == "p#ss"
+
+
+def test_dotenv_later_filled_value_beats_empty_template_line(tmp_path, monkeypatch):
+    from ta.config import _load_dotenv
+    f = tmp_path / ".env"
+    f.write_text("TB_K=                # template comment\nTB_S=\nTB_K=AKREAL123\nTB_S=sec ret\n")
+    monkeypatch.delenv("TB_K", raising=False)
+    monkeypatch.setenv("TB_S", "")          # empty OS variable must not block the file
+    _load_dotenv(f)
+    assert os.environ["TB_K"] == "AKREAL123" and os.environ["TB_S"] == "sec ret"
+
+
+def test_dotenv_reads_notepad_utf16(tmp_path, monkeypatch):
+    from ta.config import _load_dotenv
+    f = tmp_path / ".env"
+    f.write_bytes("TB_U=abc\r\n".encode("utf-16"))
+    monkeypatch.delenv("TB_U", raising=False)
+    _load_dotenv(f)
+    assert os.environ["TB_U"] == "abc"

@@ -95,17 +95,34 @@ def status():
                      "alpaca": bool(env("ALPACA_KEY_ID"))}}
 
 
-def _effective_source(name: str, inst=None) -> str:
+def _mt5_reason(why: str) -> str:
+    w = why.lower()
+    if "not found" in w and "symbol" in w:
+        return "symbol not at broker"
+    if "package not available" in w:
+        return "MT5 package not installed"
+    if "ipc" in w or "could not connect" in w:
+        return "MT5 not open"
+    return "MT5 unavailable"
+
+
+def _effective_source(name: str, inst=None) -> tuple[str, str]:
+    """(short label for the table, full explanation for the tooltip)"""
     if name == "mt5" and inst is not None:
         from .sources import get_source
         why = get_source("mt5").fell_back.get(inst.key)
-        fb = _effective_source(inst.extra.get("fallback_source", "yfinance"))
-        return f"{fb} (MT5 unavailable: {why})" if why else f"mt5 {inst.extra.get('mt5')} (real-time)"
+        fb, fb_detail = _effective_source(inst.extra.get("fallback_source", "yfinance"))
+        if why:
+            return f"{fb} · {_mt5_reason(why)}", f"Using {fb} because MT5 prices failed: {why}. {fb_detail}".strip()
+        return f"mt5 {inst.extra.get('mt5')} (real-time)", "Real-time bars from your MT5 terminal"
     if name == "oanda" and not env("OANDA_TOKEN"):
-        return "yfinance (no OANDA key)"
-    if name == "alpaca" and not env("ALPACA_KEY_ID"):
-        return "yfinance (no Alpaca key yet)"
-    return name
+        return "yfinance", "No OANDA_TOKEN in .env, so Yahoo is used"
+    if name == "alpaca":
+        missing = [k for k in ("ALPACA_KEY_ID", "ALPACA_SECRET") if not env(k)]
+        if missing:
+            return "yfinance (no Alpaca key yet)", f"{' and '.join(missing)} not found in .env. Run: .venv\\Scripts\\python -m ta.check_env"
+        return "alpaca (real-time)", "Alpaca free IEX feed"
+    return name, ""
 
 
 @app.get("/api/watchlist")
@@ -113,10 +130,11 @@ def watchlist():
     s = S()
     out = []
     for i in s.s.instruments:
+        src, detail = _effective_source(i.source, i)
         p = s.db.one("SELECT price, ts FROM prices WHERE instrument_key=?", (i.key,))
         last = s.db.one("SELECT score, headline, detected_at FROM alerts WHERE instrument_key=?"
                         " ORDER BY detected_at DESC LIMIT 1", (i.key,))
-        out.append({"key": i.key, "market": i.market, "symbol": i.symbol, "label": i.label, "source": _effective_source(i.source, i),
+        out.append({"key": i.key, "market": i.market, "symbol": i.symbol, "label": i.label, "source": src, "source_detail": detail,
                     "price": p and p["price"], "price_ts": p and p["ts"], "last_alert": last,
                     "error": s.errors.get(i.key)})
     return out

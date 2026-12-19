@@ -13,23 +13,54 @@ from .models import Instrument
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def _load_dotenv(path: Path) -> None:
-    if not path.exists():
-        return
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
+def find_dotenv() -> Path:
+    """.env in the project folder. Notepad sometimes saves it as .env.txt, so accept that too."""
+    for name in (".env", ".env.txt"):
+        if (ROOT / name).exists():
+            return ROOT / name
+    return ROOT / ".env"
+
+
+def _read_text(path: Path) -> str:
+    raw = path.read_bytes()
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):       # Notepad "Unicode" (UTF-16)
+        return raw.decode("utf-16")
+    return raw.decode("utf-8-sig", errors="replace")
+
+
+def parse_dotenv(path: Path) -> list[tuple[int, str, str]]:
+    """(line number, key, value) for every KEY=value line, in file order."""
+    out = []
+    for n, line in enumerate(_read_text(path).splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         k, v = line.split("=", 1)
+        k = k.strip().removeprefix("export ").strip()
         v = v.strip()
         if v[:1] in ('"', "'") and v[:1] in v[1:]:
             v = v[1:v.index(v[0], 1)]          # quoted value: keep everything inside the quotes
         else:
             v = "" if v.startswith("#") else re.split(r"\s+#", v, maxsplit=1)[0].strip()   # drop "  # comment"
-        os.environ.setdefault(k.strip(), v)
+        out.append((n, k, v))
+    return out
 
 
-_load_dotenv(ROOT / ".env")
+def _load_dotenv(path: Path) -> None:
+    """A key filled in further down the file wins over an empty copy above it (e.g. the template's blank line).
+    Real environment variables that are already set win over the file."""
+    if not path.exists():
+        return
+    values: dict[str, str] = {}
+    for _, k, v in parse_dotenv(path):
+        if v or k not in values:
+            values[k] = v
+    for k, v in values.items():
+        if not os.environ.get(k):
+            os.environ[k] = v
+
+
+_load_dotenv(find_dotenv())
 
 
 def env(name: str, default: str | None = None) -> str | None:
