@@ -68,6 +68,7 @@
     <button data-t="traders">Traders</button>
     <button data-t="paper">Paper portfolio</button>
     <button data-t="stats">Signal results</button>
+    <button data-t="live">Live (MT5)</button>
     <button data-t="status">Status</button>
   </nav>
   <div class="right"><span id="lastrun"></span><button class="btn" id="scanbtn">Scan now</button></div>
@@ -134,6 +135,31 @@
   <section id="stats">
     <p class="note">Each alert is followed after 15m, 1h and 1d in the direction of its move, minus round-trip costs. This is how we find out if a signal type actually helps.</p>
     <table id="stats-table"></table>
+  </section>
+
+  <section id="live">
+    <div id="live-banner"></div>
+    <div class="grid" id="live-stats"></div>
+    <div class="card">
+      <div class="actions" style="margin-top:0">
+        <button class="btn" id="kill-btn" style="border-color:var(--down);color:var(--down)">Kill switch: stop and close all</button>
+        <button class="btn" id="unkill-btn">Turn kill switch off</button>
+        <button class="btn" id="closeall-btn">Close all positions</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Propose a trade</h3>
+      <p class="muted" style="margin:0 0 10px">Strong alerts are proposed automatically. Stop loss and target default to the % in config/live.yaml, measured from the MT5 price when you approve.</p>
+      <form class="inline" id="live-form">
+        <select name="instrument_key" id="live-key"></select>
+        <select name="side"><option>buy</option><option>sell</option></select>
+        <input name="volume" type="number" step="any" placeholder="Lots (default)">
+        <button class="btn primary">Propose</button>
+      </form>
+    </div>
+    <h3>Proposals</h3><table id="prop-table"></table>
+    <h3 style="margin-top:28px">Open positions (opened by this tool)</h3><table id="livepos-table"></table>
+    <h3 style="margin-top:28px">Log</h3><table id="ev-table"></table>
   </section>
 
   <section id="status"><div id="status-box"></div></section>
@@ -277,12 +303,55 @@ async function loadStatus(){
     <h3 style="margin-top:24px">Errors</h3>${Object.keys(s.errors).length ? `<table>${Object.entries(s.errors).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="down">${esc(v)}</td></tr>`).join("")}</table>` : '<p class="muted">None</p>'}`;
 }
 
+async function loadLive(){
+  const d = await api("/api/live");
+  const a = d.account;
+  let banner = "";
+  if(!d.enabled) banner = `<p class="note">Live trading is off. Set <b>enabled: true</b> in config/live.yaml and <b>LIVE_TRADING=1</b> in .env, on the Windows PC running MetaTrader 5.</p>`;
+  else if(d.kill) banner = `<p class="note" style="color:var(--down)">KILL SWITCH ON: ${esc(d.kill_reason)}. No orders will be sent.</p>`;
+  else if(!d.armed) banner = `<p class="note">${esc(d.armed_reason)}</p>`;
+  if(d.error) banner += `<p class="note" style="color:var(--down)">${esc(d.error)}</p>`;
+  (d.account_problems||[]).forEach(p => banner += `<p class="note" style="color:var(--down)">${esc(p)}</p>`);
+  $("#live-banner").innerHTML = banner;
+  const L = d.limits;
+  $("#live-stats").innerHTML = a ? [
+    ["Account", `${esc(a.login)} · ${esc(a.trade_mode)}`], ["Equity", `${num(a.equity)} ${esc(a.currency)}`],
+    ["Today's loss", `${num(d.daily_loss)} / ${num(L.daily_loss_limit)}`], ["Open positions", `${d.positions.length} / ${L.max_open_positions}`],
+    ["Max lot", L.max_lot], ["Approval", d.require_approval ? "every trade" : "automatic"]
+  ].map(([k,v])=>`<div class="stat"><span>${k}</span><b>${v}</b></div>`).join("") : "";
+  $("#prop-table").innerHTML = `<tr><th>#</th><th>Time</th><th>Symbol</th><th>Side</th><th class="n">Lots</th><th class="n">Ref</th><th class="n">SL</th><th class="n">TP</th><th>Why</th><th>Status</th><th></th></tr>` +
+    (d.proposals.map(p => `<tr><td>${p.id}</td><td>${t(p.created_at)}</td><td>${esc(p.mt5_symbol)}</td><td class="${p.side==='buy'?'up':'down'}">${p.side}</td>
+      <td class="n">${num(p.fill_volume||p.volume)}</td><td class="n">${num(p.fill_price||p.ref_price,5)}</td><td class="n">${p.sl?num(p.sl,5):(p.stop_pct?p.stop_pct+"%":"-")}</td><td class="n">${p.tp?num(p.tp,5):(p.target_pct?p.target_pct+"%":"-")}</td>
+      <td style="max-width:320px">${esc(p.reason)}</td><td>${esc(p.status)}${p.status_note?`<br><small class="muted">${esc(p.status_note)}</small>`:""}</td>
+      <td>${p.status==="pending"?`<button class="btn primary" onclick="approve(${p.id},'${esc(p.side)}','${esc(p.mt5_symbol)}',${p.volume})">Approve</button> <button class="btn" onclick="rejectP(${p.id})">Reject</button>`:""}</td></tr>`).join("") || `<tr><td colspan="11" class="muted">No proposals yet</td></tr>`);
+  $("#livepos-table").innerHTML = `<tr><th>Ticket</th><th>Symbol</th><th>Side</th><th class="n">Lots</th><th class="n">Open</th><th class="n">Now</th><th class="n">SL</th><th class="n">TP</th><th class="n">P/L</th></tr>` +
+    (d.positions.map(p => `<tr><td>${p.ticket}</td><td>${esc(p.symbol)}</td><td>${p.side}</td><td class="n">${p.volume}</td><td class="n">${num(p.price_open,5)}</td><td class="n">${num(p.price_current,5)}</td><td class="n">${num(p.sl,5)}</td><td class="n">${num(p.tp,5)}</td><td class="n ${p.profit>=0?'up':'down'}">${num(p.profit)}</td></tr>`).join("") || `<tr><td colspan="9" class="muted">None</td></tr>`);
+  $("#ev-table").innerHTML = d.events.map(e => `<tr><td style="white-space:nowrap">${t(e.ts)}</td><td class="${e.level==='info'?'':'down'}">${esc(e.text)}</td></tr>`).join("") || `<tr><td class="muted">Empty</td></tr>`;
+  const keys = (await api("/api/watchlist")).filter(w => w.market !== "options");
+  const sel = $("#live-key"), cur = sel.value;
+  sel.innerHTML = keys.map(w => `<option value="${esc(w.key)}">${esc(w.key)}</option>`).join(""); if(cur) sel.value = cur;
+}
+async function approve(id, side, sym, vol){
+  if(!confirm(`Send a real ${side.toUpperCase()} order for ${vol} lots of ${sym} to MetaTrader 5?`)) return;
+  try{ const r = await post(`/api/live/proposals/${id}/approve`, {}); toast(`${r.status}: ${r.status_note||""}`) } catch(e){ toast(e.message) }
+  loadLive();
+}
+async function rejectP(id){ try{ await post(`/api/live/proposals/${id}/reject`, {}) } catch(e){ toast(e.message) } loadLive() }
+$("#kill-btn").onclick = async () => { if(!confirm("Turn the kill switch on and close every position this tool opened?")) return;
+  try{ const r = await post("/api/live/kill", {on:true, reason:"Manual from dashboard"}); toast(`Kill switch on, ${r.closed.length} closed`) } catch(e){ toast(e.message) } loadLive() };
+$("#unkill-btn").onclick = async () => { if(!confirm("Allow trading again?")) return; try{ await post("/api/live/kill", {on:false}) } catch(e){ toast(e.message) } loadLive() };
+$("#closeall-btn").onclick = async () => { if(!confirm("Close every position this tool opened?")) return;
+  try{ const r = await post("/api/live/close_all", {}); toast(`${r.closed.length} closed`) } catch(e){ toast(e.message) } loadLive() };
+$("#live-form").onsubmit = async ev => { ev.preventDefault(); const f = new FormData(ev.target);
+  const body = {instrument_key:f.get("instrument_key"), side:f.get("side")}; if(f.get("volume")) body.volume = +f.get("volume");
+  try{ const r = await post("/api/live/proposals", body); toast(`Proposal #${r.id} created`) } catch(e){ toast(e.message) } loadLive() };
+
 async function header(){ try{ const s = await api("/api/status"); $("#lastrun").textContent = s.last_run ? "Last scan "+t(s.last_run) : "First scan running"; }catch(e){} }
 
 $("#scanbtn").onclick = async () => { $("#scanbtn").disabled = true; toast("Scanning"); try{ const r = await post("/api/scan",{}); toast(`${r.alerts} new alerts`) } finally { $("#scanbtn").disabled = false; load() } };
 $("#f-market").onchange = $("#f-score").onchange = loadAlerts; $("#lb-market").onchange = loadTraders;
 
-function load(){ header(); ({alerts:loadAlerts, watch:loadWatch, traders:loadTraders, paper:()=>{loadWatch();loadPaper()}, stats:loadStats, status:loadStatus})[current]() }
+function load(){ header(); ({alerts:loadAlerts, watch:loadWatch, traders:loadTraders, paper:()=>{loadWatch();loadPaper()}, stats:loadStats, live:loadLive, status:loadStatus})[current]() }
 load(); loadWatch(); setInterval(load, 60000);
 </script>
 </body>

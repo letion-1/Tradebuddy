@@ -1,0 +1,53 @@
+# Live trading through MetaTrader 5. Read the "Live trading (MT5)" section of the README first.
+#
+# Three switches must all be on before any order is sent:
+#   1. enabled: true below
+#   2. LIVE_TRADING=1 in .env
+#   3. the MT5 terminal is open, logged in, and "Algo Trading" is on
+# Real-money accounts are refused unless allow_real_account is true AND LIVE_ALLOW_REAL=1 is in .env.
+
+enabled: false
+allow_real_account: false     # leave false until the demo record is good enough to justify it
+require_approval: true        # every trade waits for you to press Approve on the dashboard
+
+# Proposals: the scanner turns strong alerts into trade proposals you can approve or reject
+auto_propose: true
+propose_min_score: 70         # only alerts at or above this score become proposals
+propose_markets: [forex, futures, crypto, stocks]   # options are never traded here
+proposal_ttl_minutes: 10      # unapproved proposals expire after this
+max_price_drift_pct: 0.30     # refuse to fill if price moved more than this since the proposal
+
+default_lot: 0.01
+deviation_points: 20          # max slippage the broker may apply, in points
+magic: 551177                 # tags our orders; the tool only ever manages positions with this tag
+
+# Hard limits. An order breaking any of these is refused, even if you approved it.
+limits:
+  max_lot: 0.10               # per order
+  max_total_lots: 0.30        # across all open positions opened by this tool
+  max_open_positions: 3
+  max_loss_per_trade: 50      # account currency, if the stop loss is hit
+  require_stop_loss: true
+  daily_loss_limit: 150       # account currency, realised + floating since the day started. Trips the kill switch
+  daily_loss_limit_pct: 2.0   # same, as % of start-of-day equity. Whichever is hit first
+  close_positions_on_kill: true
+  day_reset_hour_utc: 0
+
+# Default stop / target distance from entry, as % of price
+stops:
+  forex:   {stop_pct: 0.30, target_pct: 0.60}
+  futures: {stop_pct: 0.60, target_pct: 1.20}
+  crypto:  {stop_pct: 1.50, target_pct: 3.00}
+  stocks:  {stop_pct: 1.50, target_pct: 3.00}
+
+# Watchlist key -> MT5 symbol. Names differ between brokers (US500 vs SPX500, BTCUSD vs BTCUSD.a):
+# check the Market Watch window in your terminal and edit these. Unmapped instruments are never traded.
+# Forex pairs not listed here map automatically (EUR_USD -> EURUSD).
+symbol_suffix: ""             # e.g. ".a" or "m" if your broker adds one to every symbol
+symbols:
+  "futures:ES=F": US500
+  "futures:NQ=F": US100
+  "futures:CL=F": USOIL
+  "futures:GC=F": XAUUSD
+  "crypto:BTC/USDT": BTCUSD
+  "crypto:ETH/USDT": ETHUSD

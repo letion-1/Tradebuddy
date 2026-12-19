@@ -28,6 +28,7 @@ class Scanner:
         self.bars: dict[str, pd.DataFrame] = {}
         self.errors: dict[str, str] = {}
         self.last_run: str | None = None
+        self.live = None   # LiveTrader, attached by the API process when MT5 trading is configured
 
     # ------------------------------------------------------------ price helpers
     def price_at(self, key: str, iso: str) -> float | None:
@@ -123,6 +124,11 @@ class Scanner:
                 sent = notify.push(a)
                 if sent:
                     self.db.execute("UPDATE alerts SET pushed=1 WHERE id=?", (a.id,))
+            if self.live is not None:
+                try:
+                    self.live.propose_from_alert(a)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("live proposal for %s failed: %s", a.instrument_key, e)
 
         cost_bps = {m: paper.round_trip_bps(self.s.costs, m) for m in self.s.costs}
         traders.close_due_calls(self.db, self.db.get_price, cost_bps, self.path_since)

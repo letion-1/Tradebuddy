@@ -1,6 +1,6 @@
 # Trading Assistant v1
 
-Scans a defined watchlist across crypto, stocks/ETFs, forex, futures and options. It flags unusual activity, investigates each event, ranks it and alerts you. It also tracks other traders' calls and keeps a paper portfolio, so you can measure whether any of it actually helps. It never places real trades.
+Scans a defined watchlist across crypto, stocks/ETFs, forex, futures and options. It flags unusual activity, investigates each event, ranks it and alerts you. It also tracks other traders' calls and keeps a paper portfolio, so you can measure whether any of it actually helps. It can also send trades to MetaTrader 5 (demo account first, your approval on every trade, hard limits): see [Live trading (MT5)](#live-trading-mt5).
 
 ## What each scan does
 
@@ -83,6 +83,52 @@ python -m ta.backtest stocks NVDA --days 59
 
 Thresholds are picked on the first 70% of history and judged only on the last 30%, after costs. Then let it run live with paper trading for a few weeks before trusting any trigger type. The Signal results tab shows which trigger sets pay after costs, per market.
 
+## Live trading (MT5)
+
+The assistant can place trades through **MetaTrader 5** with the official `MetaTrader5` Python package. MT4 has no official API, so it is not supported. The package only runs on **Windows**, and it talks to an MT5 terminal that is open and logged in on the same PC. So for live trading, run the whole app on that Windows PC (or a Windows VPS) instead of a Linux server.
+
+### How a trade happens
+
+1. An alert scores at or above `propose_min_score` (default 70) on an instrument that has an MT5 symbol mapping.
+2. It becomes a **proposal** on the *Live (MT5)* tab, in the direction of the move, with a stop loss and target from `stops` in `config/live.yaml`. Telegram tells you if it is set up. You can also propose a trade by hand there.
+3. You press **Approve** (and confirm). Unapproved proposals expire after 10 minutes.
+4. Right before sending, every hard limit is checked again against the live account. If any fails, the order is refused and the reason is shown.
+5. A market order goes out with its stop loss and take profit attached, tagged with the tool's magic number. The tool never touches positions it did not open.
+
+### Safety rails (all in `config/live.yaml`)
+
+| Rule | Default |
+|---|---|
+| Orders only on a **demo** account | Real accounts need `allow_real_account: true` **and** `LIVE_ALLOW_REAL=1` |
+| **Your approval** on every trade | `require_approval: true` |
+| Max lots per order / across open positions | 0.10 / 0.30 |
+| Max open positions | 3 |
+| Max loss per trade if the stop is hit | 50 (account currency) |
+| Stop loss required | yes |
+| **Daily loss cap** (realised + floating, since the day started) | 150 or 2% of equity, whichever comes first |
+| Refuse if price moved since the proposal | 0.30% |
+
+When the daily loss cap is hit, the **kill switch** turns on by itself (checked every 30 seconds): pending proposals are cancelled, the tool's positions are closed, and nothing else is sent until you turn it off. The dashboard has a kill switch button too. It stays on until you switch it off.
+
+Start-of-day equity is recorded the first time the app sees the account each day (reset hour `day_reset_hour_utc`). If you start the app after losing money that day, the cap counts from that point.
+
+### Setup on Windows
+
+1. Install MetaTrader 5 from your broker and open a **demo account**. Log in.
+2. In MT5: *Tools → Options → Expert Advisors* and tick *Allow algorithmic trading*. Make sure the *Algo Trading* button in the toolbar is green.
+3. Install Python 3.11+, then in the project folder:
+   ```bat
+   python -m venv .venv
+   .venv\Scripts\activate
+   pip install -r requirements-mt5.txt
+   copy .env.example .env
+   ```
+4. In `.env` set `LIVE_TRADING=1`. Leave `MT5_LOGIN` blank to use the account the terminal is logged into.
+5. In `config/live.yaml` set `enabled: true`, and check the `symbols` map against your broker's *Market Watch* names (for example `US500` vs `SPX500`). Forex pairs map automatically.
+6. Run `uvicorn ta.api:app --port 8080` and open the *Live (MT5)* tab. It shows the account, whether it is demo, today's loss against the cap, and anything blocking trades.
+
+Keep it on demo until the *Signal results* tab and the demo record show an edge after costs. Alerts follow the direction of an unusual move, and that has not been proven to pay yet.
+
 ## Layout
 
 ```
@@ -95,10 +141,12 @@ ta/notify.py    Telegram, email, WhatsApp
 ta/scanner.py   one scan cycle
 ta/api.py       FastAPI + scheduler + dashboard
 ta/backtest.py  out-of-sample replay
+ta/live/        MetaTrader 5: broker wrapper, hard limits, proposals and kill switch
 ```
 
 ## Next steps
 
 - Websocket feeds for crypto liquidations and tick-level large trades
 - Automatic ingest of public trader posts (X, TradingView ideas) into calls
+- MT5 tick and bar data as a source, so alerts and fills use the same prices
 - Licensed real-time feeds for futures/options once a strategy shows an edge
