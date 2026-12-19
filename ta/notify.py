@@ -76,7 +76,7 @@ def push(a: Alert) -> list[str]:
     text = _text(a, env("DASHBOARD_URL"))
     sent = []
     for name, fn in (("telegram", lambda: telegram(text)),
-                     ("email", lambda: email(f"[{a.market}] {a.headline}", text)),
+                     ("email", lambda: email(f"Tradebuddy [{a.market}] {a.headline}", text)),
                      ("whatsapp", lambda: whatsapp(text))):
         try:
             if fn():
