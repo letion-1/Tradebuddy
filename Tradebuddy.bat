@@ -47,7 +47,7 @@ echo.
 echo === 3/3  Starting Tradebuddy at http://127.0.0.1:8080 ===
 echo Keep this window open. Close it, or press Ctrl+C, to stop Tradebuddy.
 echo.
-start "" /b cmd /c "timeout /t 4 /nobreak >nul & start "" http://127.0.0.1:8080"
+start "" /b powershell -NoProfile -Command "Start-Sleep 5; Start-Process 'http://127.0.0.1:8080'"
 ".venv\Scripts\python.exe" -m uvicorn ta.api:app --port 8080
 
 echo.
