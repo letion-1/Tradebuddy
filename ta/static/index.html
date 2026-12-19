@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trading Assistant</title>
+<style>
+  :root{
+    --bg:#0d0f12;--panel:#14171c;--line:#23272f;--text:#e7e9ee;--muted:#8b93a1;
+    --up:#3ecf8e;--down:#ff6b6b;--warn:#f5b84b;--accent:#7aa2ff;
+    --mono:ui-monospace,"JetBrains Mono",SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  header{display:flex;align-items:center;gap:24px;padding:18px 28px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+  header h1{font-size:15px;letter-spacing:.08em;text-transform:uppercase;margin:0;font-weight:600}
+  nav{display:flex;gap:4px;flex-wrap:wrap}
+  nav button{background:none;border:0;color:var(--muted);padding:6px 12px;border-radius:6px;cursor:pointer;font:inherit}
+  nav button.on{color:var(--text);background:var(--panel)}
+  .right{margin-left:auto;display:flex;gap:12px;align-items:center;color:var(--muted);font-size:12px}
+  main{padding:24px 28px;max-width:1280px;margin:0 auto}
+  section{display:none}section.on{display:block}
+  .bar{display:flex;gap:10px;align-items:center;margin-bottom:18px;flex-wrap:wrap}
+  select,input,button.btn,textarea{background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:7px 10px;font:inherit}
+  button.btn{cursor:pointer}button.btn:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);color:#0b0d10;border-color:var(--accent);font-weight:600}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-bottom:14px}
+  .card h3{margin:0 0 6px;font-size:16px;font-weight:600}
+  .meta{display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-bottom:10px}
+  .chip{font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:2px 8px;border-radius:99px;border:1px solid var(--line)}
+  .chip.delay{color:var(--warn);border-color:#5a4520}
+  .score{font-family:var(--mono);font-weight:700;font-size:20px;min-width:48px;text-align:right}
+  .s-hi{color:var(--up)}.s-mid{color:var(--warn)}.s-lo{color:var(--muted)}
+  .summary{margin:4px 0 12px;font-size:15px}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:800px){.cols{grid-template-columns:1fr}}
+  .cols h4{margin:0 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  ul.ev{margin:0;padding:0;list-style:none}
+  ul.ev li{padding:5px 0;border-top:1px solid var(--line);font-size:13px}
+  ul.ev li small{color:var(--muted);display:block;font-size:11px}
+  ul.ev.pro li::before{content:"+ ";color:var(--up);font-weight:700}
+  ul.ev.con li::before{content:"− ";color:var(--down);font-weight:700}
+  .actions{display:flex;gap:8px;margin-top:14px;align-items:center;flex-wrap:wrap}
+  .outs{font-family:var(--mono);font-size:12px;color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;color:var(--muted);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:8px 10px;border-bottom:1px solid var(--line)}
+  td{padding:8px 10px;border-bottom:1px solid var(--line)}
+  td.n{font-family:var(--mono);text-align:right}
+  .up{color:var(--up)}.down{color:var(--down)}.muted{color:var(--muted)}
+  .note{color:var(--warn);font-size:12px;margin:0 0 12px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .stat b{display:block;font-family:var(--mono);font-size:20px;margin-top:4px}
+  .stat span{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+  form.inline{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  form.inline input{width:120px}
+  .empty{color:var(--muted);padding:40px 0;text-align:center}
+  canvas{width:100%;height:160px;display:block}
+  .toast{position:fixed;bottom:20px;right:20px;background:var(--panel);border:1px solid var(--line);padding:10px 14px;border-radius:8px;display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Trading Assistant</h1>
+  <nav id="nav">
+    <button data-t="alerts" class="on">Alerts</button>
+    <button data-t="watch">Watchlist</button>
+    <button data-t="traders">Traders</button>
+    <button data-t="paper">Paper portfolio</button>
+    <button data-t="stats">Signal results</button>
+    <button data-t="status">Status</button>
+  </nav>
+  <div class="right"><span id="lastrun"></span><button class="btn" id="scanbtn">Scan now</button></div>
+</header>
+
+<main>
+  <section id="alerts" class="on">
+    <div class="bar">
+      <select id="f-market"><option value="">All markets</option><option>crypto</option><option>stocks</option><option>forex</option><option>futures</option><option>options</option></select>
+      <select id="f-score"><option value="0">Any score</option><option value="40">40+</option><option value="60">60+</option><option value="75">75+</option></select>
+    </div>
+    <div id="alert-list"></div>
+  </section>
+
+  <section id="watch"><table id="watch-table"></table></section>
+
+  <section id="traders">
+    <p class="note">Tracked calls, not verified account returns. Rankings are separate per market and strategy; under 20 calls is marked as an insufficient sample.</p>
+    <div class="card">
+      <h3>Log a call</h3>
+      <form class="inline" id="call-form">
+        <input name="trader" placeholder="Trader" required>
+        <select name="market"><option>crypto</option><option>stocks</option><option>forex</option><option>futures</option><option>options</option></select>
+        <input name="strategy" placeholder="Strategy (e.g. swing)" required>
+        <input name="symbol" placeholder="Symbol as in watchlist" required>
+        <select name="direction"><option>long</option><option>short</option></select>
+        <input name="horizon_hours" type="number" step="any" placeholder="Horizon h" value="24">
+        <input name="ref_price" type="number" step="any" placeholder="Price (blank = last)">
+        <input name="stop" type="number" step="any" placeholder="Stop">
+        <input name="target" type="number" step="any" placeholder="Target">
+        <input name="called_at" placeholder="Posted at (ISO, blank = now)" style="width:200px">
+        <input name="source_url" placeholder="Post URL" style="width:200px">
+        <button class="btn primary">Add</button>
+      </form>
+      <details style="margin-top:12px"><summary class="muted">Import CSV</summary>
+        <p class="muted">Header: trader,market,strategy,symbol,direction,horizon_hours,ref_price,called_at,source_url</p>
+        <textarea id="csv" rows="5" style="width:100%"></textarea>
+        <button class="btn" id="csv-btn" style="margin-top:8px">Import</button>
+      </details>
+    </div>
+    <div class="bar"><select id="lb-market"><option value="">All markets</option><option>crypto</option><option>stocks</option><option>forex</option><option>futures</option><option>options</option></select></div>
+    <table id="lb-table"></table>
+    <h3 style="margin-top:28px">Recent calls</h3>
+    <table id="calls-table"></table>
+  </section>
+
+  <section id="paper">
+    <div class="grid" id="paper-stats"></div>
+    <div class="card"><canvas id="equity"></canvas></div>
+    <div class="card">
+      <h3>Simulated order</h3>
+      <p class="muted" style="margin:0 0 10px">Fills at the last scanned price, worse by half the spread plus slippage, then fees. Costs per market are set in watchlist.yaml.</p>
+      <form class="inline" id="order-form">
+        <select name="instrument_key" id="order-key"></select>
+        <select name="side"><option>buy</option><option>sell</option></select>
+        <input name="qty" type="number" step="any" placeholder="Qty" required>
+        <button class="btn primary">Place</button>
+      </form>
+    </div>
+    <h3>Positions</h3><table id="pos-table"></table>
+    <h3 style="margin-top:28px">Orders</h3><table id="ord-table"></table>
+  </section>
+
+  <section id="stats">
+    <p class="note">Each alert is followed after 15m, 1h and 1d in the direction of its move, minus round-trip costs. This is how we find out if a signal type actually helps.</p>
+    <table id="stats-table"></table>
+  </section>
+
+  <section id="status"><div id="status-box"></div></section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const api = async (p, opt) => { const r = await fetch(p, opt); if(!r.ok){ const t = await r.text(); throw new Error(t) } return r.json() };
+const post = (p, body) => api(p, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const num = (x, d=2) => x == null || isNaN(x) ? "-" : Number(x).toLocaleString(undefined,{maximumFractionDigits:d, minimumFractionDigits:Math.min(d,2)});
+const pct = (x, d=2) => x == null || isNaN(x) ? "-" : `<span class="${x>=0?'up':'down'}">${x>=0?'+':''}${num(x,d)}%</span>`;
+const t = iso => iso ? new Date(iso).toLocaleString(undefined,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}) : "";
+const toast = m => { const e=$("#toast"); e.textContent=m; e.style.display="block"; setTimeout(()=>e.style.display="none", 3000) };
+let current = "alerts";
+
+document.querySelectorAll("#nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#nav button").forEach(x => x.classList.toggle("on", x===b));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id===b.dataset.t));
+  current = b.dataset.t; load();
+});
+
+async function loadAlerts(){
+  const m = $("#f-market").value, s = $("#f-score").value;
+  const rows = await api(`/api/alerts?min_score=${s}${m?`&market=${m}`:""}`);
+  if(!rows.length){ $("#alert-list").innerHTML = `<div class="empty">No alerts yet. The scanner runs every few minutes.</div>`; return }
+  $("#alert-list").innerHTML = rows.map(a => {
+    const cls = a.score>=70?"s-hi":a.score>=45?"s-mid":"s-lo";
+    const ev = (a.evidence||[]).map(e => `<li>${esc(e.text)}<small>${esc(e.source)}${e.timestamp?" · "+t(e.timestamp):""}${e.url?` · <a href="${esc(e.url)}" target="_blank" rel="noopener">source</a>`:""}</small></li>`).join("");
+    const co = (a.conflicts||[]).map(e => `<li>${esc(e.text)}<small>${esc(e.source)}</small></li>`).join("");
+    const outs = (a.outcomes||[]).map(o => `${o.horizon}: ${o.ret_after_cost_pct>=0?'+':''}${num(o.ret_after_cost_pct)}%`).join("  ·  ");
+    return `<div class="card" id="alert-${a.id}">
+      <div style="display:flex;gap:14px;align-items:flex-start">
+        <div style="flex:1">
+          <div class="meta"><span class="chip">${esc(a.market)}</span><span>${t(a.detected_at)}</span>
+            <span>price ${num(a.price,5)}</span>${a.data_delay_min?`<span class="chip delay">delayed ~${a.data_delay_min} min</span>`:""}
+            ${a.pushed?`<span class="chip">pushed</span>`:""}</div>
+          <h3>${esc(a.headline)}</h3>
+        </div>
+        <div class="score ${cls}">${Math.round(a.score)}</div>
+      </div>
+      <p class="summary">${esc(a.summary)}</p>
+      <div class="cols"><div><h4>Supporting</h4><ul class="ev pro">${ev||"<li>None</li>"}</ul></div>
+        <div><h4>Against / caveats</h4><ul class="ev con">${co||"<li>None</li>"}</ul></div></div>
+      <div class="actions">
+        <button class="btn" onclick="quickOrder('${a.instrument_key}','buy',${a.id})">Paper buy</button>
+        <button class="btn" onclick="quickOrder('${a.instrument_key}','sell',${a.id})">Paper sell</button>
+        <span class="outs">${outs ? "After costs: "+outs : ""}</span>
+        <span class="muted" style="margin-left:auto;font-size:12px">${esc(a.data_note||"")}</span>
+      </div></div>`;
+  }).join("");
+  if(location.hash) document.querySelector(location.hash)?.scrollIntoView();
+}
+
+async function quickOrder(key, side, alertId){
+  const q = prompt(`Paper ${side} quantity for ${key}`); if(!q) return;
+  try{ const r = await post("/api/paper/orders",{instrument_key:key, side, qty:+q, alert_id:alertId}); toast(`Filled at ${num(r.fill_price,5)}`) }
+  catch(e){ toast(e.message) }
+}
+
+async function loadWatch(){
+  const rows = await api("/api/watchlist");
+  $("#watch-table").innerHTML = `<tr><th>Market</th><th>Symbol</th><th>Source</th><th class="n">Last</th><th>Updated</th><th>Last alert</th><th>Problem</th></tr>` +
+    rows.map(r => `<tr><td>${r.market}</td><td>${esc(r.label)}</td><td class="muted">${r.source}</td><td class="n">${num(r.price,5)}</td>
+      <td class="muted">${t(r.price_ts)}</td><td>${r.last_alert?`${Math.round(r.last_alert.score)} · ${esc(r.last_alert.headline)}`:""}</td>
+      <td class="down">${esc(r.error||"")}</td></tr>`).join("");
+  $("#order-key").innerHTML = rows.map(r => `<option value="${r.key}">${esc(r.key)}</option>`).join("");
+}
+
+async function loadTraders(){
+  const m = $("#lb-market").value;
+  const lb = await api(`/api/traders/leaderboard${m?`?market=${m}`:""}`);
+  $("#lb-table").innerHTML = `<tr><th>Trader</th><th>Market</th><th>Strategy</th><th class="n">Calls</th><th class="n">Hit rate</th><th class="n">Conservative</th><th class="n">Avg after cost</th><th class="n">Worst</th><th class="n">Max DD</th><th>Sample</th></tr>` +
+    (lb.rows.length ? lb.rows.map(r => `<tr><td>${esc(r.trader)}</td><td>${r.market}</td><td>${esc(r.strategy)}</td><td class="n">${r.calls}</td>
+      <td class="n">${num(r.hit_rate*100,0)}%</td><td class="n">${num(r.hit_rate_lower*100,0)}%</td><td class="n">${pct(r.avg_ret_after_cost_pct)}</td>
+      <td class="n">${pct(r.worst_call_pct)}</td><td class="n">${pct(r.max_drawdown_pct)}</td><td>${r.sufficient_sample?"ok":'<span class="muted">too small</span>'}</td></tr>`).join("")
+     : `<tr><td colspan="10" class="muted">No closed calls yet. Calls are scored when their horizon passes.</td></tr>`);
+  const calls = await api("/api/traders/calls");
+  $("#calls-table").innerHTML = `<tr><th>Posted</th><th>Trader</th><th>Symbol</th><th>Dir</th><th class="n">Ref</th><th class="n">Horizon</th><th>Status</th><th class="n">After cost</th><th>Source</th></tr>` +
+    calls.map(c => `<tr><td class="muted">${t(c.called_at)}</td><td>${esc(c.trader)}</td><td>${esc(c.instrument_key)}</td><td>${c.direction}</td>
+      <td class="n">${num(c.ref_price,5)}</td><td class="n">${c.horizon_hours}h</td><td>${c.status}</td><td class="n">${pct(c.ret_after_cost_pct)}</td>
+      <td>${c.source_url?`<a href="${esc(c.source_url)}" target="_blank" rel="noopener">post</a>`:""}</td></tr>`).join("");
+}
+
+$("#call-form").onsubmit = async e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(e.target)); for(const k in d) if(d[k]==="") delete d[k];
+  ["horizon_hours","ref_price","stop","target"].forEach(k => d[k] && (d[k] = +d[k]));
+  try{ await post("/api/traders/calls", d); toast("Call logged"); e.target.reset(); loadTraders() } catch(err){ toast(err.message) }
+};
+$("#csv-btn").onclick = async () => { try{ const r = await post("/api/traders/import",{csv:$("#csv").value}); toast(`Imported ${r.imported}`); loadTraders() } catch(e){ toast(e.message) } };
+
+async function loadPaper(){
+  const p = await api("/api/paper");
+  $("#paper-stats").innerHTML = [["Equity",num(p.equity)],["Cash",num(p.cash)],["Return",pct(p.return_pct)],["Fees paid",num(p.fees_paid)]]
+    .map(([k,v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join("");
+  $("#pos-table").innerHTML = `<tr><th>Instrument</th><th class="n">Qty</th><th class="n">Avg</th><th class="n">Last</th><th class="n">Value</th><th class="n">Unrealized</th></tr>` +
+    (p.positions.length ? p.positions.map(x => `<tr><td>${esc(x.instrument_key)}</td><td class="n">${num(x.qty,4)}</td><td class="n">${num(x.avg_price,5)}</td>
+    <td class="n">${num(x.last,5)}</td><td class="n">${num(x.value)}</td><td class="n ${x.unrealized>=0?'up':'down'}">${num(x.unrealized)}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="muted">No open positions</td></tr>`);
+  $("#ord-table").innerHTML = `<tr><th>Time</th><th>Instrument</th><th>Side</th><th class="n">Qty</th><th class="n">Ref</th><th class="n">Fill</th><th class="n">Fees</th></tr>` +
+    p.orders.map(o => `<tr><td class="muted">${t(o.created_at)}</td><td>${esc(o.instrument_key)}</td><td>${o.side}</td><td class="n">${num(o.qty,4)}</td>
+    <td class="n">${num(o.ref_price,5)}</td><td class="n">${num(o.fill_price,5)}</td><td class="n">${num(o.fees)}</td></tr>`).join("");
+  drawEquity(p.equity_curve.map(r => r.equity));
+}
+
+function drawEquity(v){
+  const c = $("#equity"), dpr = devicePixelRatio||1, w = c.clientWidth, h = c.clientHeight;
+  c.width = w*dpr; c.height = h*dpr; const g = c.getContext("2d"); g.scale(dpr,dpr); g.clearRect(0,0,w,h);
+  if(v.length < 2){ g.fillStyle="#8b93a1"; g.fillText("Equity curve appears after a few scans", 8, 20); return }
+  const lo = Math.min(...v), hi = Math.max(...v), pad = (hi-lo)*0.1 || 1;
+  const x = i => i/(v.length-1)*(w-8)+4, y = val => h-4-(val-lo+pad)/(hi-lo+2*pad)*(h-8);
+  g.strokeStyle = v[v.length-1] >= v[0] ? "#3ecf8e" : "#ff6b6b"; g.lineWidth = 1.6; g.beginPath();
+  v.forEach((val,i) => i ? g.lineTo(x(i),y(val)) : g.moveTo(x(i),y(val))); g.stroke();
+}
+
+$("#order-form").onsubmit = async e => {
+  e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); d.qty = +d.qty;
+  try{ const r = await post("/api/paper/orders", d); toast(`Filled at ${num(r.fill_price,5)}`); loadPaper() } catch(err){ toast(err.message) }
+};
+
+async function loadStats(){
+  const rows = await api("/api/signals/stats");
+  $("#stats-table").innerHTML = `<tr><th>Market</th><th>Trigger set</th><th>Horizon</th><th class="n">Alerts</th><th class="n">Hit rate</th><th class="n">Avg after cost</th></tr>` +
+    (rows.length ? rows.map(r => `<tr><td>${r.market}</td><td>${esc(r.kind.replaceAll("_"," ").replaceAll("+"," + "))}</td><td>${r.horizon}</td>
+    <td class="n">${r.n}</td><td class="n">${num(r.hit_rate*100,0)}%</td><td class="n">${pct(r.avg_after_cost_pct,3)}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="muted">Results appear once alerts are 15 minutes old.</td></tr>`);
+}
+
+async function loadStatus(){
+  const s = await api("/api/status");
+  const yes = b => b ? '<span class="up">on</span>' : '<span class="muted">off</span>';
+  $("#status-box").innerHTML = `<div class="grid">
+    <div class="stat"><span>Mode</span><b>${s.demo?"Demo data":"Live data"}</b></div>
+    <div class="stat"><span>Scan every</span><b>${s.interval_min} min</b></div>
+    <div class="stat"><span>Push at score</span><b>${s.push_min_score}+</b></div></div>
+    <table><tr><th>Channel / key</th><th>State</th></tr>
+    ${Object.entries(s.channels).map(([k,v])=>`<tr><td>${k} alerts</td><td>${yes(v)}</td></tr>`).join("")}
+    ${Object.entries(s.keys).map(([k,v])=>`<tr><td>${k} key</td><td>${yes(v)}</td></tr>`).join("")}</table>
+    <h3 style="margin-top:24px">Errors</h3>${Object.keys(s.errors).length ? `<table>${Object.entries(s.errors).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="down">${esc(v)}</td></tr>`).join("")}</table>` : '<p class="muted">None</p>'}`;
+}
+
+async function header(){ try{ const s = await api("/api/status"); $("#lastrun").textContent = s.last_run ? "Last scan "+t(s.last_run) : "First scan running"; }catch(e){} }
+
+$("#scanbtn").onclick = async () => { $("#scanbtn").disabled = true; toast("Scanning"); try{ const r = await post("/api/scan",{}); toast(`${r.alerts} new alerts`) } finally { $("#scanbtn").disabled = false; load() } };
+$("#f-market").onchange = $("#f-score").onchange = loadAlerts; $("#lb-market").onchange = loadTraders;
+
+function load(){ header(); ({alerts:loadAlerts, watch:loadWatch, traders:loadTraders, paper:()=>{loadWatch();loadPaper()}, stats:loadStats, status:loadStatus})[current]() }
+load(); loadWatch(); setInterval(load, 60000);
+</script>
+</body>
+</html>
