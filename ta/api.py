@@ -19,11 +19,13 @@ from pydantic import BaseModel
 
 from . import paper, traders
 from .config import env
+from .live import LiveTrader
 from .scanner import Scanner
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 STATIC = Path(__file__).parent / "static"
 scanner: Scanner | None = None
+live: LiveTrader | None = None
 sched = BackgroundScheduler(timezone="UTC")
 security = HTTPBasic(auto_error=False)
 
@@ -39,11 +41,14 @@ def auth(creds: HTTPBasicCredentials | None = Depends(security)):
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global scanner
+    global scanner, live
     scanner = Scanner()
+    live = LiveTrader(scanner.db)
+    scanner.live = live
     if env("TA_NO_SCHEDULER") != "1":
         sched.add_job(scanner.run, "interval", minutes=scanner.s.scan_interval_min,
                       id="scan", max_instances=1, coalesce=True, next_run_time=__import__("datetime").datetime.now())
+        sched.add_job(live.guard, "interval", seconds=30, id="live_guard", max_instances=1, coalesce=True)
         sched.start()
     yield
     if sched.running:
@@ -56,6 +61,11 @@ app = FastAPI(title="Trading Assistant", lifespan=lifespan, dependencies=[Depend
 def S() -> Scanner:
     assert scanner is not None
     return scanner
+
+
+def L() -> LiveTrader:
+    assert live is not None
+    return live
 
 
 # ---------------------------------------------------------------- pages
@@ -192,3 +202,71 @@ def portfolio():
     return {**paper.summary(db),
             "orders": db.query("SELECT * FROM paper_orders ORDER BY created_at DESC LIMIT 100"),
             "equity_curve": db.query("SELECT * FROM equity_curve ORDER BY ts DESC LIMIT 2000")[::-1]}
+
+
+# ---------------------------------------------------------------- live trading (MT5)
+class ProposalIn(BaseModel):
+    instrument_key: str
+    side: str
+    volume: float | None = None
+    sl: float | None = None
+    tp: float | None = None
+
+
+class ApproveIn(BaseModel):
+    volume: float | None = None
+    sl: float | None = None
+    tp: float | None = None
+
+
+class KillIn(BaseModel):
+    on: bool
+    close_positions: bool | None = None
+    reason: str = "Manual"
+
+
+@app.get("/api/live")
+def live_status():
+    lt = L()
+    lt.expire_old()
+    return {**lt.status(),
+            "proposals": lt.db.query("SELECT * FROM live_proposals ORDER BY id DESC LIMIT 100"),
+            "events": lt.db.query("SELECT * FROM live_events ORDER BY id DESC LIMIT 100")}
+
+
+def _live_call(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except Exception as e:  # noqa: BLE001  (BrokerError and anything MT5 throws)
+        raise HTTPException(502, f"{type(e).__name__}: {e}") from e
+
+
+@app.post("/api/live/proposals")
+def live_propose(p: ProposalIn):
+    if not L().enabled:
+        raise HTTPException(400, "Live trading is off in config/live.yaml")
+    return {"id": _live_call(L().propose, p.instrument_key, p.side, volume=p.volume, sl=p.sl, tp=p.tp,
+                             reason="Manual proposal from the dashboard")}
+
+
+@app.post("/api/live/proposals/{pid}/approve")
+def live_approve(pid: int, body: ApproveIn | None = None):
+    b = body or ApproveIn()
+    return _live_call(L().approve, pid, volume=b.volume, sl=b.sl, tp=b.tp)
+
+
+@app.post("/api/live/proposals/{pid}/reject")
+def live_reject(pid: int):
+    return _live_call(L().reject, pid)
+
+
+@app.post("/api/live/kill")
+def live_kill(k: KillIn):
+    return _live_call(L().set_kill, k.on, k.reason, k.close_positions)
+
+
+@app.post("/api/live/close_all")
+def live_close_all():
+    return {"closed": _live_call(L().close_all)}

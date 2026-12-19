@@ -1,0 +1,3 @@
+# Live trading. Windows only: the MetaTrader5 package talks to a running MT5 terminal on the same PC.
+-r requirements.txt
+MetaTrader5>=5.0.45; sys_platform == "win32"
