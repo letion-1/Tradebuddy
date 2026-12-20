@@ -9,7 +9,7 @@ import io
 import logging
 import secrets
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -23,6 +23,7 @@ from . import assistant, paper, strategies, traders
 from .config import env
 from .live import LiveTrader
 from .analyst import TelegramAnalyst
+from .watch import MarketWatch
 from .telegram_bot import TelegramButtons
 from .scanner import Scanner
 
@@ -68,11 +69,16 @@ async def lifespan(_: FastAPI):
         if telegram.configured:
             analyst = TelegramAnalyst(scanner, telegram)
             analyst.register()
+            MarketWatch(scanner, telegram).register()
             every = int(env("MARKET_UPDATE_EVERY_MIN", "60"))
             if every > 0:
                 sched.add_job(analyst.scheduled, "interval", minutes=every, id="market_update",
                               max_instances=1, coalesce=True)
         telegram.start()
+        if int(env("WATCH_EVERY_MIN", "60")) > 0:   # week-long news/price log, runs with or without Telegram
+            mwatch = MarketWatch(scanner, telegram if telegram.configured else None)
+            sched.add_job(mwatch.hourly, "interval", minutes=int(env("WATCH_EVERY_MIN", "60")), id="market_watch",
+                          max_instances=1, coalesce=True, next_run_time=datetime.now(timezone.utc) + timedelta(minutes=2))
     yield
     if env("TA_NO_SCHEDULER") != "1":
         telegram.stop.set()

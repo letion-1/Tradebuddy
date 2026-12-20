@@ -173,6 +173,12 @@ X (Twitter) is optional and paid ($0.005 per post read). It's off unless `X_BEAR
 
 It never trades. Ideas are text only; real orders still go through the proposal, your Approve tap, and every limit in `config/live.yaml`.
 
+## Week-long market watch
+
+Every hour Tradebuddy files new headlines by topic: US politics, the Fed and rates, tariffs and trade, oil and energy, metals and mining, wars and geopolitics, and earnings. It also logs the mood gauges. Each evening (`WATCH_DIGEST_HOUR`) you get a short digest on Telegram. After `WATCH_DAYS` (7 by default), it lines every topic up against how US stocks, oil, gold, silver, copper, miners, lithium, uranium, the dollar and the 10-year yield moved in the 1, 4 and 24 hours after busy news hours. Then it sends a plain-English pattern report. It saves up to 3 price-only versions of the patterns to **My strategies**, where you can press Test.
+
+Telegram: `/watch` shows progress, `/watch restart` starts the week over, and `/patterns` gives the report so far. It runs on free data, and the AI part (8 short calls a week) uses the analyst's key and monthly cap.
+
 ## Layout
 
 ```
