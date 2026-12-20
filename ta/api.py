@@ -16,9 +16,10 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+import pandas as pd
 from pydantic import BaseModel
 
-from . import paper, traders
+from . import assistant, paper, strategies, traders
 from .config import env
 from .live import LiveTrader
 from .analyst import TelegramAnalyst
@@ -155,8 +156,20 @@ def watchlist():
                         " ORDER BY detected_at DESC LIMIT 1", (i.key,))
         out.append({"key": i.key, "market": i.market, "symbol": i.symbol, "label": i.label, "source": src, "source_detail": detail,
                     "price": p and p["price"], "price_ts": p and p["ts"], "last_alert": last,
-                    "error": s.errors.get(i.key)})
+                    "error": s.errors.get(i.key), **_spark(s.bars.get(i.key))})
     return out
+
+
+def _spark(df) -> dict:
+    """24h change and ~48 points of the last day for the small line on each market card."""
+    if df is None or df.empty:
+        return {"change_24h": None, "spark": []}
+    day = df[df.index >= df.index[-1] - pd.Timedelta(hours=24)]["close"]
+    prior = df[df.index <= df.index[-1] - pd.Timedelta(hours=24)]["close"]
+    ref = float(prior.iloc[-1]) if len(prior) else float(day.iloc[0])
+    step = max(1, len(day) // 48)
+    return {"change_24h": (float(day.iloc[-1]) / ref - 1) * 100 if ref else None,
+            "spark": [round(float(x), 8) for x in day.iloc[::step].tolist() + [day.iloc[-1]]]}
 
 
 @app.post("/api/scan")
@@ -329,3 +342,96 @@ def live_kill(k: KillIn):
 @app.post("/api/live/close_all")
 def live_close_all():
     return {"closed": _live_call(L().close_all)}
+
+
+# ---------------------------------------------------------------- charts
+@app.get("/api/bars")
+def bars(key: str, tf: str = "1h", strategy_id: int | None = None):
+    if tf not in strategies.TIMEFRAMES:
+        raise HTTPException(400, f"tf must be one of {', '.join(strategies.TIMEFRAMES)}")
+    raw = S().bars.get(key)
+    if raw is None or raw.empty:
+        return {"key": key, "tf": tf, "candles": [], "read": {"items": [], "summary": "No prices yet. The first scan "
+                "takes a minute or two after starting."}, "alerts": [], "trades": []}
+    df = strategies.resample(raw, tf).iloc[-400:]
+    candles = [[int(ts.timestamp()), float(r.open), float(r.high), float(r.low), float(r.close), float(r.volume)]
+               for ts, r in df.iterrows()]
+    since = df.index[0].isoformat()
+    al = S().db.query("SELECT id, detected_at, headline, score, price FROM alerts WHERE instrument_key=? AND detected_at>=?"
+                      " ORDER BY detected_at", (key, since))
+    trades = []
+    if strategy_id:
+        try:
+            st = strategies.get(S().db, strategy_id)
+        except KeyError:
+            raise HTTPException(404, "No such strategy") from None
+        trades = strategies.backtest(strategies.resample(raw, st["timeframe"]), st)["trades"]
+        trades = [t for t in trades if t["exit_ts"] >= since]
+    return {"key": key, "tf": tf, "candles": candles, "read": assistant.technical_read(raw, tf),
+            "alerts": al, "trades": trades}
+
+
+# ---------------------------------------------------------------- my strategies
+@app.get("/api/strategies")
+def list_strategies():
+    db = S().db
+    return {"strategies": strategies.list_all(db), "templates": strategies.TEMPLATES,
+            "indicators": {k: {"label": v[0], "n": v[1], "k": v[2], "help": v[3]} for k, v in strategies.INDICATORS.items()},
+            "ops": strategies.OPS, "timeframes": list(strategies.TIMEFRAMES),
+            "signals": strategies.recent_signals(db, 30), "ai": analyst_status()}
+
+
+def analyst_status() -> dict:
+    from . import analyst
+    return {"on": analyst.ai_blocked(S().db) is None, "status": analyst.claude_status(S().db)}
+
+
+def _strat_call(fn, *a):
+    try:
+        return fn(*a)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except KeyError:
+        raise HTTPException(404, "No such strategy") from None
+
+
+@app.post("/api/strategies")
+def create_strategy(body: dict):
+    return {"id": _strat_call(strategies.save, S().db, body)}
+
+
+@app.put("/api/strategies/{sid}")
+def update_strategy(sid: int, body: dict):
+    _strat_call(strategies.get, S().db, sid)
+    return {"id": _strat_call(strategies.save, S().db, body, sid)}
+
+
+@app.delete("/api/strategies/{sid}")
+def delete_strategy(sid: int):
+    strategies.delete(S().db, sid)
+    return {"ok": True}
+
+
+@app.post("/api/strategies/test")
+def test_strategy(body: dict):
+    spec = _strat_call(strategies.clean_spec, body)
+    return strategies.run_test(S(), spec, body.get("symbols") or None)
+
+
+@app.post("/api/strategies/{sid}/review")
+def review_strategy(sid: int):
+    return _strat_call(strategies.review, S(), sid)
+
+
+# ---------------------------------------------------------------- assistant
+@app.post("/api/assistant")
+def ask_assistant(body: dict):
+    try:
+        return assistant.answer(S(), body.get("messages") or [])
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.get("/api/glossary")
+def glossary():
+    return assistant.GLOSSARY

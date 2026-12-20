@@ -204,15 +204,14 @@ def rule_based(scanner, intel: intel_src.Intel, why: str = "") -> str:
     return "\n".join(lines)
 
 
-def ask_claude(db: DB, context: str, question: str | None = None) -> str:
+def claude_chat(db: DB, system: str, messages: list[dict], max_tokens: int = 6000) -> str:
+    """One Claude call with the shared model, effort, spend record and fallback rules.
+    Used by the Telegram analyst, the strategy reviewer and the dashboard assistant."""
     import anthropic
 
     model = model_name()
-    ask = (f"The trader asks: {question}\nAnswer that first, using the data, then give the briefing."
-           if question else "Give the market briefing now.")
-    kwargs = dict(model=model, max_tokens=6000, system=SYSTEM,
-                  output_config={"effort": env("ANALYST_EFFORT", "medium")},
-                  messages=[{"role": "user", "content": f"{context}\n\n{ask}"}])
+    kwargs = dict(model=model, max_tokens=max_tokens, system=system,
+                  output_config={"effort": env("ANALYST_EFFORT", "medium")}, messages=messages)
     client = anthropic.Anthropic(timeout=120)
     if model in FALLBACK_MODELS:
         resp = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs)
@@ -227,19 +226,16 @@ def ask_claude(db: DB, context: str, question: str | None = None) -> str:
     return text
 
 
-def ask_openrouter(db: DB, context: str, question: str | None = None) -> str:
+def openrouter_chat(db: DB, system: str, messages: list[dict], max_tokens: int = 6000) -> str:
     """OpenRouter's OpenAI-style chat endpoint. It reports the real charge in usage.cost (USD credits)."""
     import requests
 
     model = openrouter_model()
-    ask = (f"The trader asks: {question}\nAnswer that first, using the data, then give the briefing."
-           if question else "Give the market briefing now.")
     r = requests.post("https://openrouter.ai/api/v1/chat/completions", timeout=120,
                       headers={"Authorization": f"Bearer {env('OPENROUTER_API_KEY')}",
                                "X-Title": "Tradebuddy"},
-                      json={"model": model, "max_tokens": 6000,
-                            "messages": [{"role": "system", "content": SYSTEM},
-                                         {"role": "user", "content": f"{context}\n\n{ask}"}]})
+                      json={"model": model, "max_tokens": max_tokens,
+                            "messages": [{"role": "system", "content": system}] + messages})
     if r.status_code == 402:
         raise RuntimeError("OpenRouter account is out of credit")
     r.raise_for_status()
@@ -256,6 +252,41 @@ def ask_openrouter(db: DB, context: str, question: str | None = None) -> str:
     if not text.strip():
         raise RuntimeError(f"empty answer from {model}")
     return text.strip()
+
+
+def ai_chat(db: DB, system: str, messages: list[dict], max_tokens: int = 6000) -> str:
+    """One AI call through whichever service is set up (Anthropic first, then OpenRouter).
+    Used by the Telegram analyst, the strategy reviewer and the dashboard assistant."""
+    fn = claude_chat if provider() == "anthropic" else openrouter_chat
+    return fn(db, system, messages, max_tokens)
+
+
+def ai_model() -> str:
+    return model_name() if provider() == "anthropic" else openrouter_model()
+
+
+def ai_blocked(db: DB) -> str | None:
+    """None when the AI can be called now, else a plain reason why not."""
+    if provider() is None:
+        return "AI is off (no OPENROUTER_API_KEY or ANTHROPIC_API_KEY in .env), so this is the free answer."
+    if spent_this_month(db) >= monthly_cap():
+        return (f"AI is paused: this month's ${monthly_cap():.2f} cap is used up. "
+                "Raise ANALYST_MONTHLY_CAP_USD in .env to resume.")
+    return None
+
+
+def _briefing_ask(context: str, question: str | None) -> list[dict]:
+    ask = (f"The trader asks: {question}\nAnswer that first, using the data, then give the briefing."
+           if question else "Give the market briefing now.")
+    return [{"role": "user", "content": f"{context}\n\n{ask}"}]
+
+
+def ask_claude(db: DB, context: str, question: str | None = None) -> str:
+    return claude_chat(db, SYSTEM, _briefing_ask(context, question))
+
+
+def ask_openrouter(db: DB, context: str, question: str | None = None) -> str:
+    return openrouter_chat(db, SYSTEM, _briefing_ask(context, question))
 
 
 # ---------------------------------------------------------------- entry points

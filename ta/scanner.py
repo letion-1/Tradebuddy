@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
-from . import notify, paper, traders
+from . import notify, paper, strategies, traders
 from .config import Settings, load_settings
 from .db import DB
 from .detect.bars import bar_triggers, price_stats, time_of_day_rvol
@@ -149,6 +149,10 @@ class Scanner:
         traders.close_due_calls(self.db, self.db.get_price, cost_bps, self.path_since)
         paper.evaluate_alerts(self.db, self.s.costs, self.price_at)
         paper.snapshot_equity(self.db)
+        try:
+            strategies.check_watched(self, notify.telegram)
+        except Exception as e:  # noqa: BLE001
+            log.warning("strategy watch failed: %s", e)
         self.last_run = datetime.now(timezone.utc).isoformat()
         log.info("scan done: %d alerts, %d errors", len(alerts), len(self.errors))
         return alerts
