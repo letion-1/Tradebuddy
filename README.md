@@ -157,7 +157,7 @@ Text your bot **market update** (or `/update`) and it replies with a desk-style 
 
 What it reads, all free: your scanner's prices and alerts, news feeds (CNBC, Yahoo Finance, MarketWatch, FXStreet, CoinDesk, Investing.com, Finnhub), Reddit hot posts, StockTwits bullish/bearish tags and trending list, the crypto Fear & Greed index, and the high-impact economic calendar. A source that fails is skipped and listed in the briefing.
 
-The brain: with `ANTHROPIC_API_KEY` set it asks Claude (`ANALYST_MODEL`, Haiku by default). Spend is tracked per call and Claude pauses for the rest of the month once `ANALYST_MONTHLY_CAP_USD` is reached. Without a key, or past the cap, you get a free rule-based summary instead.
+The brain: with `OPENROUTER_API_KEY` set it asks `OPENROUTER_MODEL` through OpenRouter (Claude Haiku 5.5 by default); with `ANTHROPIC_API_KEY` it asks Claude directly (`ANALYST_MODEL`), and that key wins if both are set. Spend is tracked per call (OpenRouter reports the exact charge) and the AI pauses for the rest of the month once `ANALYST_MONTHLY_CAP_USD` is reached. Without a key, or past the cap, you get a free rule-based summary instead.
 
 X (Twitter) is optional and paid ($0.005 per post read). It's off unless `X_BEARER_TOKEN` is set, and `X_MAX_POSTS_PER_DAY` caps it.
 
