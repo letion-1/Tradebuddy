@@ -51,9 +51,10 @@ def test_context_has_prices_moves_limits_and_failures(tmp_path):
 
 def test_rule_based_without_key(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.setattr(intel_src, "gather", lambda *a, **k: sample_intel())
     out = analyst.market_update(fake_scanner(tmp_path))
-    assert "Risk-on (simple tally, no AI)" in out and "Add ANTHROPIC_API_KEY" in out
+    assert "Risk-on (simple tally, no AI)" in out and "Add OPENROUTER_API_KEY" in out
 
 
 class FakeClient:
@@ -86,7 +87,7 @@ def test_claude_call_records_spend_and_stops_at_cap(tmp_path, monkeypatch):
 
     monkeypatch.setenv("ANALYST_MONTHLY_CAP_USD", "0.001")   # now over the cap
     out = analyst.market_update(sc)
-    assert "Claude is paused" in out and len(FakeClient.calls) == 1
+    assert "AI is paused" in out and len(FakeClient.calls) == 1
 
 
 def test_sonnet_uses_server_side_fallback(tmp_path, monkeypatch):
@@ -122,7 +123,7 @@ def test_telegram_commands(tmp_path, monkeypatch):
     assert tg.commands["ask"]("/ask buy NVDA?") == "working"
     assert "Type your question" in tg.commands["ask"]("/ask")
     assert ran == [None, None, "buy NVDA?"]
-    assert "Claude" in tg.commands["spend"]("/spend")
+    assert "AI analyst" in tg.commands["spend"]("/spend")
 
 
 def test_async_update_sends_result(tmp_path, monkeypatch):
@@ -153,3 +154,41 @@ def test_x_daily_cap(tmp_path, monkeypatch):
     assert len(intel_src.x_search(db)) == 20
     assert intel_src.x_search(db) == []          # 20 + 20 > 30: skipped, nothing billed
     assert len(calls) == 1 and intel_src.x_posts_used_today(db) == 20
+
+
+def test_openrouter_brain_uses_reported_cost_and_cap(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.setenv("ANALYST_MONTHLY_CAP_USD", "0.01")
+    monkeypatch.setattr(intel_src, "gather", lambda *a, **k: sample_intel())
+    sent = []
+
+    def fake_post(url, **kw):
+        sent.append((url, kw))
+        return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {
+            "choices": [{"message": {"content": "VERDICT: Risk-off"}}],
+            "usage": {"prompt_tokens": 9000, "completion_tokens": 900, "cost": 0.006}})
+    import requests
+    monkeypatch.setattr(requests, "post", fake_post)
+    sc = fake_scanner(tmp_path)
+
+    out = analyst.market_update(sc, "gold?")
+    assert "VERDICT: Risk-off" in out and "via OpenRouter" in out
+    url, kw = sent[0]
+    assert url.endswith("/chat/completions") and kw["json"]["model"] == "anthropic/claude-haiku-5.5"
+    assert kw["headers"]["Authorization"] == "Bearer sk-or-test"
+    assert "gold?" in kw["json"]["messages"][1]["content"]
+    assert analyst.spent_this_month(sc.db) == pytest.approx(0.006)
+
+    analyst.market_update(sc)                      # 0.012 now, over the cap
+    assert "AI is paused" in analyst.market_update(sc) and len(sent) == 2
+
+
+def test_openrouter_out_of_credit_falls_back(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    monkeypatch.setattr(intel_src, "gather", lambda *a, **k: sample_intel())
+    import requests
+    monkeypatch.setattr(requests, "post", lambda url, **kw: SimpleNamespace(status_code=402))
+    out = analyst.market_update(fake_scanner(tmp_path))
+    assert "out of credit" in out and "simple tally" in out

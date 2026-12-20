@@ -111,7 +111,7 @@ def status():
                          "whatsapp": bool(env("WHATSAPP_TOKEN"))},
             "keys": {"finnhub": bool(env("FINNHUB_TOKEN")), "oanda": bool(env("OANDA_TOKEN")),
                      "alpaca": bool(env("ALPACA_KEY_ID")),
-                     "anthropic": bool(env("ANTHROPIC_API_KEY")), "x": bool(env("X_BEARER_TOKEN"))}}
+                     "anthropic": bool(env("ANTHROPIC_API_KEY")), "openrouter": bool(env("OPENROUTER_API_KEY")), "x": bool(env("X_BEARER_TOKEN"))}}
 
 
 def _mt5_reason(why: str) -> str:
