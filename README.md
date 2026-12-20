@@ -151,6 +151,18 @@ Start-of-day equity is recorded the first time the app sees the account each day
 
 Keep it on demo until the *Signal results* tab and the demo record show an edge after costs. Alerts follow the direction of an unusual move, and that has not been proven to pay yet.
 
+## AI market analyst (Telegram)
+
+Text your bot **market update** (or `/update`) and it replies with a desk-style briefing: a verdict, what's driving it, up to 3 trade ideas with entry, stop and target, and the risks ahead. `/ask <question>` asks it anything, `/spend` shows what Claude has cost this month. It also sends a briefing every `MARKET_UPDATE_EVERY_MIN` minutes (60 by default, 0 turns it off; `MARKET_UPDATE_QUIET_HOURS=23-7` keeps nights quiet).
+
+What it reads, all free: your scanner's prices and alerts, news feeds (CNBC, Yahoo Finance, MarketWatch, FXStreet, CoinDesk, Investing.com, Finnhub), Reddit hot posts, StockTwits bullish/bearish tags and trending list, the crypto Fear & Greed index, and the high-impact economic calendar. A source that fails is skipped and listed in the briefing.
+
+The brain: with `ANTHROPIC_API_KEY` set it asks Claude (`ANALYST_MODEL`, Haiku by default). Spend is tracked per call and Claude pauses for the rest of the month once `ANALYST_MONTHLY_CAP_USD` is reached. Without a key, or past the cap, you get a free rule-based summary instead.
+
+X (Twitter) is optional and paid ($0.005 per post read). It's off unless `X_BEARER_TOKEN` is set, and `X_MAX_POSTS_PER_DAY` caps it.
+
+It never trades. Ideas are text only; real orders still go through the proposal, your Approve tap, and every limit in `config/live.yaml`.
+
 ## Layout
 
 ```

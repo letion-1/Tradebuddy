@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS iv_history (
     symbol TEXT, day TEXT, atm_iv REAL, PRIMARY KEY (symbol, day)
 );
 
+CREATE TABLE IF NOT EXISTS llm_spend (month TEXT PRIMARY KEY, usd REAL, calls INTEGER);
+
+CREATE TABLE IF NOT EXISTS x_usage (day TEXT PRIMARY KEY, posts INTEGER);
+
 CREATE TABLE IF NOT EXISTS prices (
     instrument_key TEXT PRIMARY KEY, price REAL, ts TEXT
 );
