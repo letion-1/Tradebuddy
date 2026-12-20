@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from . import paper, traders
 from .config import env
 from .live import LiveTrader
+from .analyst import TelegramAnalyst
 from .telegram_bot import TelegramButtons
 from .scanner import Scanner
 
@@ -63,6 +64,13 @@ async def lifespan(_: FastAPI):
         sched.add_job(live.guard, "interval", seconds=30, id="live_guard", max_instances=1, coalesce=True)
         sched.start()
         telegram = TelegramButtons(live)
+        if telegram.configured:
+            analyst = TelegramAnalyst(scanner, telegram)
+            analyst.register()
+            every = int(env("MARKET_UPDATE_EVERY_MIN", "60"))
+            if every > 0:
+                sched.add_job(analyst.scheduled, "interval", minutes=every, id="market_update",
+                              max_instances=1, coalesce=True)
         telegram.start()
     yield
     if env("TA_NO_SCHEDULER") != "1":
@@ -102,7 +110,8 @@ def status():
             "channels": {"telegram": bool(env("TELEGRAM_BOT_TOKEN")), "email": bool(env("SMTP_HOST")),
                          "whatsapp": bool(env("WHATSAPP_TOKEN"))},
             "keys": {"finnhub": bool(env("FINNHUB_TOKEN")), "oanda": bool(env("OANDA_TOKEN")),
-                     "alpaca": bool(env("ALPACA_KEY_ID"))}}
+                     "alpaca": bool(env("ALPACA_KEY_ID")),
+                     "anthropic": bool(env("ANTHROPIC_API_KEY")), "x": bool(env("X_BEARER_TOKEN"))}}
 
 
 def _mt5_reason(why: str) -> str:
