@@ -29,12 +29,16 @@ def _text(a: Alert, url: str | None) -> str:
     return "\n".join(lines)
 
 
-def telegram(text: str) -> bool:
+def telegram(text: str, buttons: list[list[tuple[str, str]]] | None = None) -> bool:
+    """Send a message. buttons: rows of (label, callback_data) shown as tap buttons under the message."""
     token, chat = env("TELEGRAM_BOT_TOKEN"), env("TELEGRAM_CHAT_ID")
     if not (token and chat):
         return False
-    r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                      json={"chat_id": chat, "text": text[:4000], "disable_web_page_preview": True}, timeout=15)
+    body = {"chat_id": chat, "text": text[:4000], "disable_web_page_preview": True}
+    if buttons:
+        body["reply_markup"] = {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in row]
+                                                    for row in buttons]}
+    r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json=body, timeout=15)
     r.raise_for_status()
     return True
 

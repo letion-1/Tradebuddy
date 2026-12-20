@@ -65,13 +65,14 @@ class LiveTrader:
         self.db.execute("INSERT INTO live_state VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                         (key, value))
 
-    def event(self, text: str, level: str = "info", push: bool = False) -> None:
+    def event(self, text: str, level: str = "info", push: bool = False,
+              buttons: list[list[tuple[str, str]]] | None = None) -> None:
         self.db.execute("INSERT INTO live_events(ts, level, text) VALUES(?,?,?)", (now().isoformat(), level, text))
         getattr(log, "warning" if level != "info" else "info")(text)
         if push:
             try:
                 from .. import notify
-                notify.telegram(f"[MT5] {text}")
+                notify.telegram(f"[MT5] {text}", buttons=buttons)
             except Exception as e:  # noqa: BLE001
                 log.warning("push failed: %s", e)
 
@@ -144,8 +145,12 @@ class LiveTrader:
              float(volume or self.cfg.get("default_lot", 0.01)), ref, sl, tp,
              st.get("stop_pct"), st.get("target_pct"), reason))
         pid = cur.lastrowid
-        self.event(f"Proposal #{pid}: {side.upper()} {symbol} near {ref}. {reason}".strip(), push=True)
-        if not self.cfg.get("require_approval", True):
+        needs_ok = self.cfg.get("require_approval", True)
+        lots = float(volume or self.cfg.get("default_lot", 0.01))
+        self.event(f"Proposal #{pid}: {side.upper()} {lots} lots {symbol} near {ref}. {reason}".strip(), push=True,
+                   buttons=[[(f"✅ Approve {side.upper()} {lots} {symbol}", f"tb:a:{pid}"),
+                             ("❌ Reject", f"tb:r:{pid}")]] if needs_ok else None)
+        if not needs_ok:
             self.approve(pid, auto=True)
         return pid
 

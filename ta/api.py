@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from . import paper, traders
 from .config import env
 from .live import LiveTrader
+from .telegram_bot import TelegramButtons
 from .scanner import Scanner
 
 LOG_FILE = Path(env("TA_LOG", str(Path(__file__).resolve().parent.parent / "data" / "tradebuddy.log")))
@@ -36,6 +37,7 @@ disable_quick_edit()   # a stray click in the Tradebuddy window would otherwise 
 STATIC = Path(__file__).parent / "static"
 scanner: Scanner | None = None
 live: LiveTrader | None = None
+telegram: TelegramButtons | None = None   # shared Telegram poller: register_command / register_callback
 sched = BackgroundScheduler(timezone="UTC")
 security = HTTPBasic(auto_error=False)
 
@@ -51,7 +53,7 @@ def auth(creds: HTTPBasicCredentials | None = Depends(security)):
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global scanner, live
+    global scanner, live, telegram
     scanner = Scanner()
     live = LiveTrader(scanner.db)
     scanner.live = live
@@ -60,7 +62,11 @@ async def lifespan(_: FastAPI):
                       id="scan", max_instances=1, coalesce=True, next_run_time=datetime.now(timezone.utc))
         sched.add_job(live.guard, "interval", seconds=30, id="live_guard", max_instances=1, coalesce=True)
         sched.start()
+        telegram = TelegramButtons(live)
+        telegram.start()
     yield
+    if env("TA_NO_SCHEDULER") != "1":
+        telegram.stop.set()
     if sched.running:
         sched.shutdown(wait=False)
 
