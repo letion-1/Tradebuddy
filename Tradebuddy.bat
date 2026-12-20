@@ -7,18 +7,8 @@ cd /d "%~dp0"
 
 echo.
 echo === 1/3  Getting the latest version ===
-where git >nul 2>nul
-if errorlevel 1 (
-  echo Git is not installed, so skipping the update. Install it from https://git-scm.com/download/win
-) else if not exist ".git" (
-  echo This folder is not linked to GitHub yet, so skipping the update.
-) else (
-  git pull --ff-only --autostash origin main
-  if errorlevel 1 (
-    echo.
-    echo Update failed - see the message above. Starting the version you already have.
-  )
-)
+call :update
+echo.
 
 echo.
 echo === 2/3  Checking Python packages ===
@@ -53,3 +43,33 @@ start "" /b powershell -NoProfile -Command "Start-Sleep 5; Start-Process 'http:/
 echo.
 echo Tradebuddy stopped.
 pause
+exit /b 0
+
+rem ---------------------------------------------------------------------------
+rem Update step. Never blocks startup: no password prompts, 60 second limit.
+:update
+where git >nul 2>nul
+if errorlevel 1 goto :nogit
+if not exist ".git" goto :norepo
+set GIT_TERMINAL_PROMPT=0
+set GCM_INTERACTIVE=never
+set GIT_ASKPASS=
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Start-Process git -ArgumentList 'pull','--ff-only','--autostash','origin','main' -NoNewWindow -PassThru; $null = $p.Handle; if (-not $p.WaitForExit(60000)) { & taskkill /T /F /PID $p.Id | Out-Null; exit 999 }; exit $p.ExitCode"
+if errorlevel 999 goto :timeout
+if errorlevel 1 goto :pullfail
+echo Update step done.
+exit /b 0
+:nogit
+echo Git is not installed, so skipping the update. Install it from https://git-scm.com/download/win
+exit /b 0
+:norepo
+echo This folder is not linked to GitHub yet, so skipping the update.
+exit /b 0
+:timeout
+echo Update took over 60 seconds and was stopped. Starting the version you already have.
+echo If this keeps happening, open PowerShell in this folder and run: git pull
+exit /b 0
+:pullfail
+echo Update failed - see the message above. Starting the version you already have.
+echo If it mentions sign-in or authentication, open PowerShell in this folder and run: git fetch origin
+exit /b 0
