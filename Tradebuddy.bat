@@ -4,35 +4,37 @@ title Tradebuddy
 rem Double-click to update Tradebuddy and start it.
 rem Your .env, data\ and .venv\ are never touched by the update (they are gitignored).
 cd /d "%~dp0"
+if "%~1"=="--updated" goto packages
 
 echo.
 echo === 1/3  Getting the latest version ===
 call :update
-echo.
+rem The update may have changed this file while it runs, so start the new copy fresh (all on one line).
+call "%~f0" --updated & exit /b
 
+:packages
 echo.
 echo === 2/3  Checking Python packages ===
-if not exist ".venv\Scripts\python.exe" (
-  echo Creating the Python environment, this takes a minute the first time...
-  py -m venv .venv || python -m venv .venv
-)
-if not exist ".venv\Scripts\python.exe" (
-  echo Could not create .venv. Install Python from https://www.python.org/downloads/ and tick "Add to PATH".
-  pause
-  exit /b 1
-)
-if exist "requirements-mt5.txt" (
-  ".venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r requirements-mt5.txt
-) else (
-  ".venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r requirements.txt
-)
+if exist ".venv\Scripts\python.exe" goto haspython
+echo Creating the Python environment, this takes a minute the first time...
+py -m venv .venv
+if not exist ".venv\Scripts\python.exe" python -m venv .venv
+if exist ".venv\Scripts\python.exe" goto haspython
+echo Could not create .venv. Install Python from https://www.python.org/downloads/ and tick Add to PATH.
+pause
+exit /b 1
+
+:haspython
+set "REQ=requirements.txt"
+if exist "requirements-mt5.txt" set "REQ=requirements-mt5.txt"
+".venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r "%REQ%"
 if errorlevel 1 echo Package install had a problem - see above. Trying to start anyway.
 
-if not exist ".env" (
-  copy /y ".env.example" ".env" >nul
-  echo Created .env from .env.example. Add your keys with: notepad .env
-)
+if exist ".env" goto start
+copy /y ".env.example" ".env" >nul
+echo Created .env from .env.example. Add your keys with: notepad .env
 
+:start
 echo.
 echo === 3/3  Starting Tradebuddy at http://127.0.0.1:8080 ===
 echo Keep this window open. Close it, or press Ctrl+C, to stop Tradebuddy.

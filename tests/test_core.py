@@ -151,3 +151,19 @@ def test_dotenv_reads_notepad_utf16(tmp_path, monkeypatch):
     monkeypatch.delenv("TB_U", raising=False)
     _load_dotenv(f)
     assert os.environ["TB_U"] == "abc"
+
+
+def test_alpaca_bars_parse(monkeypatch):
+    from ta.sources import broker_apis
+    monkeypatch.setenv("ALPACA_KEY_ID", "k")
+    monkeypatch.setenv("ALPACA_SECRET", "s")
+    times = pd.date_range("2026-12-18 14:30", periods=78, freq="5min", tz="UTC")
+    bars = [{"t": t.isoformat().replace("+00:00", "Z"), "o": 1, "h": 2, "l": 0.5, "c": 1.5, "v": 100} for t in times]
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {"bars": bars, "next_page_token": None}
+    monkeypatch.setattr(broker_apis.requests, "get", lambda *a, **k: R())
+    df = broker_apis.AlpacaSource().bars(Instrument("AAPL", "stocks", "alpaca"), 5, 2)
+    assert len(df) == 78 and str(df.index.tz) == "America/New_York"
+    assert df.attrs["delay_min"] == 0

@@ -63,8 +63,10 @@ class AlpacaSource(Source):
             if not j.get("next_page_token"):
                 break
             params["page_token"] = j["next_page_token"]
+        if not rows:
+            raise RuntimeError(f"Alpaca returned no bars for {inst.symbol}")
         df = pd.DataFrame(rows).rename(columns={"t": "ts", "o": "open", "h": "high", "l": "low",
                                                  "c": "close", "v": "volume"})
-        df.index = pd.to_datetime(df.pop("ts"), utc=True).tz_convert("America/New_York")
+        df.index = pd.DatetimeIndex(pd.to_datetime(df.pop("ts"), utc=True)).tz_convert("America/New_York")
         df = df.between_time("09:30", "15:59")
         return finalize(df, "America/New_York", 0, "IEX venue volume only (free feed)")
