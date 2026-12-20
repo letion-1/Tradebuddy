@@ -216,3 +216,109 @@ def test_settings_route_forex_and_futures_to_mt5(monkeypatch):
     assert by_key["futures:ES=F"].extra["fallback_source"] == "yfinance"
     assert by_key["crypto:BTC/USDT"].source == "ccxt"
     assert by_key["options:SPY"].source == "yfinance"
+
+
+# ---------------------------------------------------------------- Telegram Approve / Reject buttons
+from ta.telegram_bot import TelegramButtons
+
+
+class FakeTelegram:
+    def __init__(self, updates=()):
+        self.updates, self.calls = list(updates), []
+
+    def post(self, url, json=None, timeout=None):
+        method = url.rsplit("/", 1)[1]
+        self.calls.append((method, json))
+        result = True
+        if method == "getUpdates":
+            off = json.get("offset")
+            result = [u for u in self.updates if off is None or off < 0 or u["update_id"] >= off]
+            if off == -1:
+                result = result[-1:]
+        return NS(status_code=200, raise_for_status=lambda: None, json=lambda: {"ok": True, "result": result})
+
+
+def tap(uid, data, chat="42"):
+    return {"update_id": uid, "callback_query": {"id": f"q{uid}", "data": data,
+            "message": {"message_id": 7, "chat": {"id": int(chat)}, "text": "[MT5] Proposal"}}}
+
+
+@pytest.fixture
+def tg(setup, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "T")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
+    lt, fake = setup
+    return lt, fake
+
+
+def test_proposal_message_has_buttons(tg, monkeypatch):
+    lt, _ = tg
+    sent = []
+    monkeypatch.setattr("ta.notify.telegram", lambda text, buttons=None: sent.append(buttons) or True)
+    pid = lt.propose("forex:EUR_USD", "buy")
+    assert sent[-1][0][0][1] == f"tb:a:{pid}" and sent[-1][0][1][1] == f"tb:r:{pid}"
+
+
+def test_approve_tap_places_order_and_edits_message(tg):
+    lt, fake = tg
+    pid = lt.propose("forex:EUR_USD", "buy")
+    http = FakeTelegram([tap(1, f"tb:a:{pid}")])
+    bot = TelegramButtons(lt, http)
+    bot.live._set("telegram_offset", "0")
+    assert bot.poll_once(0) == 1
+    assert len(fake.sent) == 1
+    edit = [b for m, b in http.calls if m == "editMessageText"][0]
+    assert "FILLED" in edit["text"] and "reply_markup" not in edit
+    assert bot.poll_once(0) == 0           # offset moved: the same tap is never handled twice
+    assert len(fake.sent) == 1
+
+
+def test_reject_tap(tg):
+    lt, fake = tg
+    pid = lt.propose("forex:EUR_USD", "sell")
+    bot = TelegramButtons(lt, FakeTelegram([tap(1, f"tb:r:{pid}")]))
+    lt._set("telegram_offset", "0")
+    bot.poll_once(0)
+    assert lt.db.one("SELECT status FROM live_proposals WHERE id=?", (pid,))["status"] == "rejected"
+    assert fake.sent == []
+
+
+def test_tap_from_other_chat_is_ignored(tg):
+    lt, fake = tg
+    pid = lt.propose("forex:EUR_USD", "buy")
+    bot = TelegramButtons(lt, FakeTelegram([tap(1, f"tb:a:{pid}", chat="999")]))
+    lt._set("telegram_offset", "0")
+    bot.poll_once(0)
+    assert fake.sent == [] and lt.db.one("SELECT status FROM live_proposals WHERE id=?", (pid,))["status"] == "pending"
+
+
+def test_old_taps_skipped_on_first_start(tg):
+    lt, fake = tg
+    pid = lt.propose("forex:EUR_USD", "buy")
+    bot = TelegramButtons(lt, FakeTelegram([tap(5, f"tb:a:{pid}")]))
+    bot._skip_backlog()
+    assert lt._get("telegram_offset") == "6"
+    assert bot.poll_once(0) == 0 and fake.sent == []
+
+
+def test_tap_on_expired_proposal_says_so(tg):
+    lt, fake = tg
+    pid = lt.propose("forex:EUR_USD", "buy")
+    lt.db.execute("UPDATE live_proposals SET expires_at='2000-01-01' WHERE id=?", (pid,))
+    http = FakeTelegram([tap(1, f"tb:a:{pid}")])
+    lt._set("telegram_offset", "0")
+    TelegramButtons(lt, http).poll_once(0)
+    assert fake.sent == []
+    assert "expired" in [b for m, b in http.calls if m == "answerCallbackQuery"][0]["text"]
+
+
+def test_registered_command_replies(tg):
+    lt, _ = tg
+    http = FakeTelegram([{"update_id": 1, "message": {"chat": {"id": 42}, "text": "/update now"}},
+                         {"update_id": 2, "message": {"chat": {"id": 7}, "text": "/update"}}])
+    bot = TelegramButtons(lt, http)
+    bot.register_command("update", lambda text: f"got {text}")
+    lt._set("telegram_offset", "0")
+    bot.poll_once(0)
+    replies = [b["text"] for m, b in http.calls if m == "sendMessage"]
+    assert replies == ["got /update now"]       # the other chat is ignored
