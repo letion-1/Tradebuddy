@@ -318,7 +318,9 @@ class TelegramAnalyst:
     HELP = ("Commands:\n"
             "market update  or  /update : verdict and trade ideas now\n"
             "/ask <question> : e.g. /ask is gold a buy this week?\n"
-            "/spend : what the AI has cost this month")
+            "/spend : what the AI has cost this month\n"
+            "/watch : the week-long market watch so far (/watch restart starts over)\n"
+            "/patterns : what the news did to prices, plus ideas to test")
 
     def __init__(self, scanner, telegram):
         self.scanner, self.tg = scanner, telegram

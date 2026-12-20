@@ -33,6 +33,10 @@ RSS_FEEDS = {
     "FXStreet": "https://www.fxstreet.com/rss/news",
     "CoinDesk": "https://www.coindesk.com/arc/outboundfeeds/rss/",
     "Investing.com": "https://www.investing.com/rss/news_25.rss",
+    "CNBC Politics": "https://www.cnbc.com/id/10000113/device/rss/rss.html",
+    "CNBC Energy": "https://www.cnbc.com/id/19836768/device/rss/rss.html",
+    "OilPrice.com": "https://oilprice.com/rss/main",
+    "Mining.com": "https://www.mining.com/feed/",
 }
 SUBREDDITS = ["wallstreetbets", "stocks", "investing", "Forex", "CryptoCurrency", "economics"]
 

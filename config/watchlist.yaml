@@ -40,7 +40,7 @@ markets:
   stocks:
     enabled: true
     source: alpaca          # real-time with free Alpaca keys in .env; uses Yahoo until then
-    symbols: [AAPL, NVDA, MSFT, TSLA, AMD, SPY, QQQ, IWM, XLE, SAP.DE]
+    symbols: [AAPL, NVDA, MSFT, TSLA, AMD, SPY, QQQ, IWM, XLE, XOM, FCX, NEM, GDX, SAP.DE]
 
   forex:
     enabled: true
@@ -59,6 +59,8 @@ markets:
       - {symbol: NQ=F, label: Nasdaq E-mini,  roll: quarterly}
       - {symbol: CL=F, label: WTI Crude,      roll: monthly}
       - {symbol: GC=F, label: Gold,           roll: bimonthly}
+      - {symbol: SI=F, label: Silver,         roll: bimonthly}
+      - {symbol: HG=F, label: Copper,         roll: bimonthly}
 
   options:
     enabled: true
