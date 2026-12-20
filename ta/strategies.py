@@ -433,7 +433,7 @@ def review(scanner, sid: int) -> dict:
     db = scanner.db
     strat = get(db, sid)
     res = run_test(scanner, strat)
-    blocked = analyst.claude_blocked(db)
+    blocked = analyst.ai_blocked(db)
     text, by = None, "free"
     if blocked is None:
         lines = [f"THEIR DESCRIPTION: {strat.get('description') or '(none given)'}",
@@ -446,8 +446,8 @@ def review(scanner, sid: int) -> dict:
         lines += ["", "CONDITIONS ON THE LATEST CANDLE:"] + (_now_state(scanner, strat) or ["(no prices yet)"])
         lines += ["", "MARKET NOW:"] + (analyst.market_snapshot(scanner) or ["(no prices yet)"])
         try:
-            text = analyst.claude_chat(db, REVIEW_SYSTEM, [{"role": "user", "content": "\n".join(lines)}], 3000)
-            by = analyst.model_name()
+            text = analyst.ai_chat(db, REVIEW_SYSTEM, [{"role": "user", "content": "\n".join(lines)}], 3000)
+            by = analyst.ai_model()
         except Exception as e:  # noqa: BLE001
             log.warning("strategy review failed: %s", e)
             blocked = f"AI was unavailable ({str(e)[:120]}), so this is the free review."

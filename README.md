@@ -105,7 +105,7 @@ Home shows every market as a card with its price, 24h move and a small line of t
 Beginner help (on by default, toggle at the bottom left) adds plain-words explanations on every page; there is also a light theme.
 
 - **Charts**: candles on 5m to 1d, SMA 20/50, Bollinger bands, volume and RSI, scanner alerts as dots, and the trades of any saved strategy. The "What the chart says" panel explains trend, RSI, typical move and range in plain words.
-- **My strategies**: write a technique as rules (all must be true), e.g. "RSI(14) crosses above 30 AND price above SMA(100)", with stop %, target % and a time exit. "Test on past prices" replays the ~3 weeks of bars the scanner holds, entering at the next candle's open, stop first if a candle hits both, costs from watchlist.yaml taken off. "AI review" asks Claude to judge it for a beginner (free rule-based review without a key). "Watch it live" checks it after every scan and sends a Telegram heads-up when it fires. It never places orders.
+- **My strategies**: write a technique as rules (all must be true), e.g. "RSI(14) crosses above 30 AND price above SMA(100)", with stop %, target % and a time exit. "Test on past prices" replays the ~3 weeks of bars the scanner holds, entering at the next candle's open, stop first if a candle hits both, costs from watchlist.yaml taken off. "AI review" asks the AI to judge it for a beginner (free rule-based review without a key). "Watch it live" checks it after every scan and sends a Telegram heads-up when it fires. It never places orders.
 - **Assistant**: a chat coach. With `ANTHROPIC_API_KEY` it answers with Claude using your prices, alerts, news and strategies (same model, `ANALYST_MONTHLY_CAP_USD` cap and spend record as the Telegram analyst). Without a key it still explains trading words, reads the chart of any symbol you name, and gives the free market summary.
 - **Learn**: a first-timer's path and a glossary.
 
@@ -167,7 +167,7 @@ Text your bot **market update** (or `/update`) and it replies with a desk-style 
 
 What it reads, all free: your scanner's prices and alerts, news feeds (CNBC, Yahoo Finance, MarketWatch, FXStreet, CoinDesk, Investing.com, Finnhub), Reddit hot posts, StockTwits bullish/bearish tags and trending list, the crypto Fear & Greed index, and the high-impact economic calendar. A source that fails is skipped and listed in the briefing.
 
-The brain: with `ANTHROPIC_API_KEY` set it asks Claude (`ANALYST_MODEL`, Haiku by default). Spend is tracked per call and Claude pauses for the rest of the month once `ANALYST_MONTHLY_CAP_USD` is reached. Without a key, or past the cap, you get a free rule-based summary instead.
+The brain: with `OPENROUTER_API_KEY` set it asks `OPENROUTER_MODEL` through OpenRouter (Claude Haiku 5.5 by default); with `ANTHROPIC_API_KEY` it asks Claude directly (`ANALYST_MODEL`), and that key wins if both are set. Spend is tracked per call (OpenRouter reports the exact charge) and the AI pauses for the rest of the month once `ANALYST_MONTHLY_CAP_USD` is reached. Without a key, or past the cap, you get a free rule-based summary instead.
 
 X (Twitter) is optional and paid ($0.005 per post read). It's off unless `X_BEARER_TOKEN` is set, and `X_MAX_POSTS_PER_DAY` caps it.
 

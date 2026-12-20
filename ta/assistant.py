@@ -1,6 +1,6 @@
 """The dashboard assistant: a chat that teaches and advises, plus a plain-words read of any chart.
 
-With ANTHROPIC_API_KEY it answers with Claude (same model, monthly cap and spend record as the Telegram
+With OPENROUTER_API_KEY or ANTHROPIC_API_KEY it answers with the AI (same model, monthly cap and spend record as the Telegram
 analyst). Without it, it still answers for free: a technical read of any symbol you name, definitions of
 trading words, and the rule-based market summary.
 
@@ -194,7 +194,7 @@ def answer(scanner, messages: list[dict]) -> dict:
         raise ValueError("Send a question")
     question = msgs[-1]["content"]
     keys = mentioned_keys(scanner, " ".join(m["content"] for m in msgs if m["role"] == "user")[-1500:])
-    blocked = analyst.claude_blocked(scanner.db)
+    blocked = analyst.ai_blocked(scanner.db)
     if blocked is None:
         try:
             ctx = _context(scanner, question, keys)
@@ -202,8 +202,8 @@ def answer(scanner, messages: list[dict]) -> dict:
             first["content"] = f"DATA SNAPSHOT (refreshed now):\n{ctx}\n\n---\n{first['content']}"
             if len(msgs) > 1:
                 msgs[-1] = {"role": "user", "content": f"(Fresh data is in the first message.)\n{question}"}
-            text = analyst.claude_chat(scanner.db, SYSTEM, [first] + msgs[1:], 2500)
-            return {"reply": text, "by": analyst.model_name(), "symbols": keys,
+            text = analyst.ai_chat(scanner.db, SYSTEM, [first] + msgs[1:], 2500)
+            return {"reply": text, "by": analyst.ai_model(), "symbols": keys,
                     "status": analyst.claude_status(scanner.db)}
         except Exception as e:  # noqa: BLE001
             log.warning("assistant Claude call failed: %s", e)

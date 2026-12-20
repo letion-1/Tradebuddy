@@ -1,7 +1,7 @@
 """Market analyst: "market update" on Telegram, plus a timed briefing.
 
 Pulls the scanner's prices and alerts, free news and social chatter (ta.sources.intel),
-then asks Claude for a desk-style verdict and trade ideas. Without ANTHROPIC_API_KEY, or once the
+then asks Claude (directly or via OpenRouter) for a verdict and trade ideas. Without a key, or once the
 monthly spending cap is reached, it falls back to a simple rule-based summary that costs nothing.
 
 It never places trades. Ideas go to you as text; anything you want to trade still goes through
@@ -78,10 +78,25 @@ def cost_usd(model: str, usage) -> float:
     return (inp * pin + (getattr(usage, "output_tokens", 0) or 0) * pout) / 1e6
 
 
+def provider() -> str | None:
+    """Which AI service writes the briefing: ANTHROPIC_API_KEY wins, then OPENROUTER_API_KEY."""
+    if env("ANTHROPIC_API_KEY"):
+        return "anthropic"
+    if env("OPENROUTER_API_KEY"):
+        return "openrouter"
+    return None
+
+
+def openrouter_model() -> str:
+    return env("OPENROUTER_MODEL", "anthropic/claude-haiku-5.5")
+
+
 def claude_status(db: DB) -> str:
-    if not env("ANTHROPIC_API_KEY"):
-        return "off (no ANTHROPIC_API_KEY in .env)"
-    return f"{model_name()}, ${spent_this_month(db):.2f} of ${monthly_cap():.2f} used this month"
+    p = provider()
+    if p is None:
+        return "AI off (no ANTHROPIC_API_KEY or OPENROUTER_API_KEY in .env)"
+    model = model_name() if p == "anthropic" else f"{openrouter_model()} via OpenRouter"
+    return f"{model}, ${spent_this_month(db):.2f} of ${monthly_cap():.2f} used this month"
 
 
 # ---------------------------------------------------------------- snapshot of our own data
@@ -185,7 +200,7 @@ def rule_based(scanner, intel: intel_src.Intel, why: str = "") -> str:
     top = sorted(intel.social, key=lambda p: p.score, reverse=True)[:3]
     if top:
         lines += ["", "LOUDEST ON SOCIAL:"] + [f"- {p.text[:120]} ({p.source})" for p in top]
-    lines += ["", why or "Add ANTHROPIC_API_KEY to .env for AI verdicts and trade ideas."]
+    lines += ["", why or "Add OPENROUTER_API_KEY (or ANTHROPIC_API_KEY) to .env for AI verdicts and trade ideas."]
     return "\n".join(lines)
 
 
@@ -211,20 +226,67 @@ def claude_chat(db: DB, system: str, messages: list[dict], max_tokens: int = 600
     return text
 
 
-def claude_blocked(db: DB) -> str | None:
-    """None when Claude can be called now, else a plain reason why not."""
-    if not env("ANTHROPIC_API_KEY"):
-        return "AI is off: no ANTHROPIC_API_KEY in .env, so this is the free answer."
+def openrouter_chat(db: DB, system: str, messages: list[dict], max_tokens: int = 6000) -> str:
+    """OpenRouter's OpenAI-style chat endpoint. It reports the real charge in usage.cost (USD credits)."""
+    import requests
+
+    model = openrouter_model()
+    r = requests.post("https://openrouter.ai/api/v1/chat/completions", timeout=120,
+                      headers={"Authorization": f"Bearer {env('OPENROUTER_API_KEY')}",
+                               "X-Title": "Tradebuddy"},
+                      json={"model": model, "max_tokens": max_tokens,
+                            "messages": [{"role": "system", "content": system}] + messages})
+    if r.status_code == 402:
+        raise RuntimeError("OpenRouter account is out of credit")
+    r.raise_for_status()
+    j = r.json()
+    if j.get("error"):
+        raise RuntimeError(str(j["error"].get("message", j["error"]))[:150])
+    usage = j.get("usage") or {}
+    cost = usage.get("cost")
+    if cost is None:    # older responses: estimate from our own price table
+        pin, pout = PRICES.get(model.split("/")[-1].replace(".", "-"), PRICES["claude-opus-5-5"])
+        cost = ((usage.get("prompt_tokens") or 0) * pin + (usage.get("completion_tokens") or 0) * pout) / 1e6
+    _record_spend(db, float(cost))
+    text = ((j.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    if not text.strip():
+        raise RuntimeError(f"empty answer from {model}")
+    return text.strip()
+
+
+def ai_chat(db: DB, system: str, messages: list[dict], max_tokens: int = 6000) -> str:
+    """One AI call through whichever service is set up (Anthropic first, then OpenRouter).
+    Used by the Telegram analyst, the strategy reviewer and the dashboard assistant."""
+    fn = claude_chat if provider() == "anthropic" else openrouter_chat
+    return fn(db, system, messages, max_tokens)
+
+
+def ai_model() -> str:
+    return model_name() if provider() == "anthropic" else openrouter_model()
+
+
+def ai_blocked(db: DB) -> str | None:
+    """None when the AI can be called now, else a plain reason why not."""
+    if provider() is None:
+        return "AI is off (no OPENROUTER_API_KEY or ANTHROPIC_API_KEY in .env), so this is the free answer."
     if spent_this_month(db) >= monthly_cap():
         return (f"AI is paused: this month's ${monthly_cap():.2f} cap is used up. "
                 "Raise ANALYST_MONTHLY_CAP_USD in .env to resume.")
     return None
 
 
-def ask_claude(db: DB, context: str, question: str | None = None) -> str:
+def _briefing_ask(context: str, question: str | None) -> list[dict]:
     ask = (f"The trader asks: {question}\nAnswer that first, using the data, then give the briefing."
            if question else "Give the market briefing now.")
-    return claude_chat(db, SYSTEM, [{"role": "user", "content": f"{context}\n\n{ask}"}])
+    return [{"role": "user", "content": f"{context}\n\n{ask}"}]
+
+
+def ask_claude(db: DB, context: str, question: str | None = None) -> str:
+    return claude_chat(db, SYSTEM, _briefing_ask(context, question))
+
+
+def ask_openrouter(db: DB, context: str, question: str | None = None) -> str:
+    return openrouter_chat(db, SYSTEM, _briefing_ask(context, question))
 
 
 # ---------------------------------------------------------------- entry points
@@ -234,16 +296,18 @@ _busy = threading.Lock()
 def market_update(scanner, question: str | None = None) -> str:
     intel = intel_src.gather(scanner.db, _stock_symbols(scanner))
     head = f"Market update {datetime.now(timezone.utc).strftime('%H:%M UTC')}\n\n"
-    if not env("ANTHROPIC_API_KEY"):
+    p = provider()
+    if p is None:
         return head + rule_based(scanner, intel)
     if spent_this_month(scanner.db) >= monthly_cap():
-        return head + rule_based(scanner, intel, f"Claude is paused: this month's ${monthly_cap():.2f} cap is "
+        return head + rule_based(scanner, intel, f"The AI is paused: this month's ${monthly_cap():.2f} cap is "
                                                  "used up. Raise ANALYST_MONTHLY_CAP_USD in .env to resume.")
     try:
-        body = ask_claude(scanner.db, build_context(scanner, intel), question)
+        ask = ask_claude if p == "anthropic" else ask_openrouter
+        body = ask(scanner.db, build_context(scanner, intel), question)
     except Exception as e:  # noqa: BLE001  (bad key, no credit, network, refusal)
-        log.warning("Claude analyst failed: %s", e)
-        return head + rule_based(scanner, intel, f"Claude was unavailable ({str(e)[:120]}), so this is the free summary.")
+        log.warning("AI analyst (%s) failed: %s", p, e)
+        return head + rule_based(scanner, intel, f"The AI was unavailable ({str(e)[:120]}), so this is the free summary.")
     foot = f"\n\nIdeas only. Nothing is placed without your Approve tap. ({claude_status(scanner.db)})"
     return head + body + foot
 
@@ -254,7 +318,7 @@ class TelegramAnalyst:
     HELP = ("Commands:\n"
             "market update  or  /update : verdict and trade ideas now\n"
             "/ask <question> : e.g. /ask is gold a buy this week?\n"
-            "/spend : what Claude has cost this month")
+            "/spend : what the AI has cost this month")
 
     def __init__(self, scanner, telegram):
         self.scanner, self.tg = scanner, telegram
@@ -263,7 +327,7 @@ class TelegramAnalyst:
         for name in ("update", "market", "brief"):
             self.tg.register_command(name, self.on_update)
         self.tg.register_command("ask", self.on_ask)
-        self.tg.register_command("spend", lambda _t: f"Claude: {claude_status(self.scanner.db)}")
+        self.tg.register_command("spend", lambda _t: f"AI analyst: {claude_status(self.scanner.db)}")
         self.tg.register_command("help", lambda _t: self.HELP)
         self.tg.register_command("start", lambda _t: self.HELP)
 

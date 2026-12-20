@@ -74,13 +74,14 @@ def demo_scanner(tmp_path):
 
 def test_templates_run_on_demo_data_and_watch(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     sc = demo_scanner(tmp_path)
     for tpl in strategies.TEMPLATES:
         res = strategies.run_test(sc, strategies.clean_spec(tpl))
         assert res["verdict"]["title"] and len(res["per_symbol"]) == 2
     sid = strategies.save(sc.db, {**strategies.TEMPLATES[0], "watch": True})
     rev = strategies.review(sc, sid)
-    assert rev["by"] == "free" and "ANTHROPIC_API_KEY" in rev["review"]
+    assert rev["by"] == "free" and "OPENROUTER_API_KEY" in rev["review"]
     assert strategies.get(sc.db, sid)["last_review"] == rev["review"]
     # a strategy that is always true fires once per symbol, and only once
     always = {"name": "always", "watch": True, "timeframe": "5m",
@@ -93,6 +94,7 @@ def test_templates_run_on_demo_data_and_watch(tmp_path, monkeypatch):
 
 def test_assistant_free_mode_teaches_and_reads(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     sc = demo_scanner(tmp_path)
     r = assistant.answer(sc, [{"role": "user", "content": "what is a stop loss and how does bitcoin look?"}])
     assert r["by"] == "free" and "STOP LOSS" in r["reply"] and "crypto:BTC/USDT" in r["reply"]
@@ -108,9 +110,18 @@ def test_assistant_uses_claude_with_snapshot(tmp_path, monkeypatch):
     def fake_chat(db, system, messages, max_tokens=0):
         seen.update(system=system, messages=messages)
         return "Wait for now."
-    monkeypatch.setattr(analyst, "claude_chat", fake_chat)
+    monkeypatch.setattr(analyst, "ai_chat", fake_chat)
     monkeypatch.setattr(assistant.intel_src, "gather", lambda *a, **k: assistant.intel_src.Intel())
     r = assistant.answer(sc, [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"},
                               {"role": "user", "content": "should I buy EUR/USD?"}])
     assert r["reply"] == "Wait for now." and r["symbols"] == ["forex:EUR_USD"]
     assert "TECHNICAL READ forex:EUR_USD" in seen["messages"][0]["content"] and "NEVER traded" in seen["system"]
+
+
+def test_ai_chat_routes_to_openrouter(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
+    monkeypatch.setattr(analyst, "openrouter_chat", lambda db, system, msgs, mt=0: f"OR:{msgs[-1]['content']}")
+    db = DB(tmp_path / "t.db")
+    assert analyst.ai_blocked(db) is None
+    assert analyst.ai_chat(db, "sys", [{"role": "user", "content": "hi"}]) == "OR:hi"
