@@ -189,15 +189,14 @@ def rule_based(scanner, intel: intel_src.Intel, why: str = "") -> str:
     return "\n".join(lines)
 
 
-def ask_claude(db: DB, context: str, question: str | None = None) -> str:
+def claude_chat(db: DB, system: str, messages: list[dict], max_tokens: int = 6000) -> str:
+    """One Claude call with the shared model, effort, spend record and fallback rules.
+    Used by the Telegram analyst, the strategy reviewer and the dashboard assistant."""
     import anthropic
 
     model = model_name()
-    ask = (f"The trader asks: {question}\nAnswer that first, using the data, then give the briefing."
-           if question else "Give the market briefing now.")
-    kwargs = dict(model=model, max_tokens=6000, system=SYSTEM,
-                  output_config={"effort": env("ANALYST_EFFORT", "medium")},
-                  messages=[{"role": "user", "content": f"{context}\n\n{ask}"}])
+    kwargs = dict(model=model, max_tokens=max_tokens, system=system,
+                  output_config={"effort": env("ANALYST_EFFORT", "medium")}, messages=messages)
     client = anthropic.Anthropic(timeout=120)
     if model in FALLBACK_MODELS:
         resp = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs)
@@ -210,6 +209,22 @@ def ask_claude(db: DB, context: str, question: str | None = None) -> str:
     if not text:
         raise RuntimeError(f"empty answer (stop reason {resp.stop_reason})")
     return text
+
+
+def claude_blocked(db: DB) -> str | None:
+    """None when Claude can be called now, else a plain reason why not."""
+    if not env("ANTHROPIC_API_KEY"):
+        return "AI is off: no ANTHROPIC_API_KEY in .env, so this is the free answer."
+    if spent_this_month(db) >= monthly_cap():
+        return (f"AI is paused: this month's ${monthly_cap():.2f} cap is used up. "
+                "Raise ANALYST_MONTHLY_CAP_USD in .env to resume.")
+    return None
+
+
+def ask_claude(db: DB, context: str, question: str | None = None) -> str:
+    ask = (f"The trader asks: {question}\nAnswer that first, using the data, then give the briefing."
+           if question else "Give the market briefing now.")
+    return claude_chat(db, SYSTEM, [{"role": "user", "content": f"{context}\n\n{ask}"}])
 
 
 # ---------------------------------------------------------------- entry points
