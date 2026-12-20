@@ -29,6 +29,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname
                     handlers=[logging.StreamHandler(), logging.FileHandler(LOG_FILE, encoding="utf-8")])
 # The 30-second MT5 guard would flood the log with "Running job" lines; keep only scheduler warnings.
 logging.getLogger("apscheduler").setLevel(logging.WARNING)
+
+from .winconsole import disable_quick_edit  # noqa: E402
+
+disable_quick_edit()   # a stray click in the Tradebuddy window would otherwise freeze the server
 STATIC = Path(__file__).parent / "static"
 scanner: Scanner | None = None
 live: LiveTrader | None = None
