@@ -7,7 +7,7 @@ from __future__ import annotations
 from .config import ROOT, env, find_dotenv, parse_dotenv
 
 KEYS = ["ALPACA_KEY_ID", "ALPACA_SECRET", "FINNHUB_TOKEN", "OANDA_TOKEN", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
-        "LIVE_TRADING", "MT5_LOGIN", "DASHBOARD_PASSWORD"]
+        "LIVE_TRADING", "MT5_LOGIN", "DASHBOARD_PASSWORD", "X_BEARER_TOKEN"]
 
 
 def main() -> None:

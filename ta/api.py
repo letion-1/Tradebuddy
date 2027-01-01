@@ -24,6 +24,7 @@ from .config import env
 from .live import LiveTrader
 from .analyst import TelegramAnalyst
 from .watch import MarketWatch
+from .tweets import TweetDrafts
 from .telegram_bot import TelegramButtons
 from .scanner import Scanner
 
@@ -70,6 +71,12 @@ async def lifespan(_: FastAPI):
             analyst = TelegramAnalyst(scanner, telegram)
             analyst.register()
             MarketWatch(scanner, telegram).register()
+            tweets = TweetDrafts(scanner, telegram)
+            tweets.register()
+            tweet_hour = int(env("TWEET_DRAFT_HOUR", "18"))
+            if 0 <= tweet_hour <= 23:       # this PC's clock, not the scheduler's UTC
+                sched.add_job(tweets.daily, "cron", hour=tweet_hour, id="tweet_draft", max_instances=1, coalesce=True,
+                              timezone=datetime.now().astimezone().tzinfo, misfire_grace_time=3600)
             every = int(env("MARKET_UPDATE_EVERY_MIN", "60"))
             if every > 0:
                 sched.add_job(analyst.scheduled, "interval", minutes=every, id="market_update",

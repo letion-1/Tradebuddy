@@ -320,7 +320,8 @@ class TelegramAnalyst:
             "/ask <question> : e.g. /ask is gold a buy this week?\n"
             "/spend : what the AI has cost this month\n"
             "/watch : the week-long market watch so far (/watch restart starts over)\n"
-            "/patterns : what the news did to prices, plus ideas to test")
+            "/patterns : what the news did to prices, plus ideas to test\n"
+            "/tweet : write a tweet for you to post on X (or /tweet gold for a topic)")
 
     def __init__(self, scanner, telegram):
         self.scanner, self.tg = scanner, telegram

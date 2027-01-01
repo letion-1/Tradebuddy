@@ -175,6 +175,7 @@ def fear_greed() -> dict:
 
 # ---------------------------------------------------------------- X (paid, optional)
 _x_lock = threading.Lock()
+_x_last: dict = {"at": 0.0, "posts": []}
 
 
 def x_posts_used_today(db) -> int:
@@ -184,18 +185,24 @@ def x_posts_used_today(db) -> int:
 
 
 def x_search(db, query: str | None = None) -> list[SocialPost]:
-    """X recent search. Billed per post returned, so it is capped by X_MAX_POSTS_PER_DAY."""
+    """X recent search. Billed per post returned, so it is capped by X_MAX_POSTS_PER_DAY.
+
+    Reads are spread evenly over the day (30 posts a day, 10 at a time = every 8 hours). In between,
+    the posts from the last read are reused for free."""
     token = env("X_BEARER_TOKEN")
     if not token:
         return []
-    cap = int(env("X_MAX_POSTS_PER_DAY", "100"))
-    per_call = max(10, min(100, int(env("X_POSTS_PER_UPDATE", "20"))))
+    cap = int(env("X_MAX_POSTS_PER_DAY", "30"))
+    per_call = max(10, min(100, int(env("X_POSTS_PER_UPDATE", "10"))))
+    gap_s = 86400 / max(1, cap // per_call)
     with _x_lock:
+        if _x_last["at"] and time.time() - _x_last["at"] < gap_s:
+            return _x_last["posts"]
         used = x_posts_used_today(db)
         if used + per_call > cap:
             log.info("X daily cap reached (%d/%d), skipping", used, cap)
-            return []
-        q = query or env("X_QUERY", "(stocks OR forex OR bitcoin OR fed OR earnings) lang:en -is:retweet min_faves:50")
+            return _x_last["posts"]
+        q = query or env("X_QUERY", "(stocks OR forex OR bitcoin OR fed OR earnings) lang:en -is:retweet min_likes:50")
         r = requests.get("https://api.x.com/2/tweets/search/recent", timeout=15,
                          headers={"Authorization": f"Bearer {token}"},
                          params={"query": q, "max_results": per_call, "tweet.fields": "public_metrics"})
@@ -204,8 +211,10 @@ def x_search(db, query: str | None = None) -> list[SocialPost]:
         day = datetime.now(timezone.utc).date().isoformat()
         db.execute("INSERT INTO x_usage(day, posts) VALUES(?, ?) "
                    "ON CONFLICT(day) DO UPDATE SET posts = posts + excluded.posts", (day, len(data)))
-    return [SocialPost(_clean(t.get("text", ""))[:240], "X",
-                       int((t.get("public_metrics") or {}).get("like_count", 0))) for t in data]
+        posts = [SocialPost(_clean(t.get("text", ""))[:240], "X",
+                            int((t.get("public_metrics") or {}).get("like_count", 0))) for t in data]
+        _x_last.update(at=time.time(), posts=posts)
+    return posts
 
 
 # ---------------------------------------------------------------- gather everything

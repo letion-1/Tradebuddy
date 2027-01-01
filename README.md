@@ -169,7 +169,11 @@ What it reads, all free: your scanner's prices and alerts, news feeds (CNBC, Yah
 
 The brain: with `OPENROUTER_API_KEY` set it asks `OPENROUTER_MODEL` through OpenRouter (Claude Haiku 5.5 by default); with `ANTHROPIC_API_KEY` it asks Claude directly (`ANALYST_MODEL`), and that key wins if both are set. Spend is tracked per call (OpenRouter reports the exact charge) and the AI pauses for the rest of the month once `ANALYST_MONTHLY_CAP_USD` is reached. Without a key, or past the cap, you get a free rule-based summary instead.
 
-X (Twitter) is optional and paid ($0.005 per post read). It's off unless `X_BEARER_TOKEN` is set, and `X_MAX_POSTS_PER_DAY` caps it.
+Reading X (Twitter) is optional and paid ($0.005 per post read). It's off unless `X_BEARER_TOKEN` is set. `X_MAX_POSTS_PER_DAY` (default 30, about $4.50 a month) caps it, and the reads are spread over the day.
+
+### Tweet drafts (free)
+
+Send `/tweet` (or `/tweet gold` for a topic) and Tradebuddy writes a short market post and sends it to Telegram. Tap **Post on X**: X opens with the text filled in, you edit it if you like, and press Post. Nothing goes public on its own, and it needs no X API key. One draft also arrives each day at `TWEET_DRAFT_HOUR` (18 by default, `-1` turns it off).
 
 It never trades. Ideas are text only; real orders still go through the proposal, your Approve tap, and every limit in `config/live.yaml`.
 
