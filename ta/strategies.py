@@ -19,6 +19,7 @@ import pandas as pd
 
 from . import analyst
 from .db import DB
+from .detect.levels import find_levels
 
 log = logging.getLogger("strategies")
 
@@ -42,6 +43,8 @@ INDICATORS = {
     "atr":     ("ATR (typical range)", True, False, "Average True Range: how far price usually moves in one candle."),
     "highest": ("Highest high (n)", True, False, "Highest high of the previous n candles, not counting this one. Price above it is a breakout."),
     "lowest":  ("Lowest low (n)", True, False, "Lowest low of the previous n candles, not counting this one. Price below it is a breakdown."),
+    "peak_level": ("Repeated peak level (n peaks)", True, False, "A price where at least n peaks turned back (3 is usual). This is the lower edge of that zone. Blank when there is none."),
+    "low_level": ("Repeated low level (n lows)", True, False, "A price where at least n lows turned back up (3 is usual). This is the upper edge of that zone. Blank when there is none."),
     "vol_avg": ("Average volume (n)", True, False, "Average volume of the previous n candles."),
     "change":  ("% change over n", True, False, "Percent move from n candles ago to now."),
     "number":  ("A number", False, False, "A fixed value, like 30 for RSI."),
@@ -55,6 +58,17 @@ def _rsi(close: pd.Series, n: int) -> pd.Series:
     dn = (-d.clip(upper=0)).ewm(alpha=1 / n, adjust=False).mean()
     rs = up / dn.replace(0, np.nan)
     return (100 - 100 / (1 + rs)).fillna(100.0).where(dn.notna())
+
+
+def _repeat_level(df: pd.DataFrame, kind: str, n: int) -> pd.Series:
+    """Near edge of the active level with at least n touches (the closest one to price), candle by candle."""
+    out = np.full(len(df), np.nan)
+    for lv in find_levels(df, kind):
+        stops = lv.confirmed[1:] + [lv.end if lv.end is not None else len(df)]
+        for j, (a, b) in enumerate(zip(lv.confirmed, stops)):
+            if j + 1 >= n:
+                out[a:b] = (np.fmin if kind == "peak" else np.fmax)(out[a:b], lv.history[j][0])
+    return pd.Series(out, index=df.index)
 
 
 def series(df: pd.DataFrame, op: dict) -> pd.Series:
@@ -87,6 +101,8 @@ def series(df: pd.DataFrame, op: dict) -> pd.Series:
         return df["high"].shift(1).rolling(n).max()
     if kind == "lowest":
         return df["low"].shift(1).rolling(n).min()
+    if kind in ("peak_level", "low_level"):
+        return _repeat_level(df, "peak" if kind == "peak_level" else "low", n)
     if kind == "vol_avg":
         return df["volume"].shift(1).rolling(n).mean()
     if kind == "change":
@@ -127,6 +143,7 @@ def describe_operand(op: dict) -> str:
         base = {"sma": f"SMA({n})", "ema": f"EMA({n})", "rsi": f"RSI({n})", "atr": f"ATR({n})",
                 "bb_upper": f"upper Bollinger({n}, {op.get('k') or 2})", "bb_lower": f"lower Bollinger({n}, {op.get('k') or 2})",
                 "highest": f"highest high of last {n}", "lowest": f"lowest low of last {n}",
+                "peak_level": f"the level of {n}+ repeated peaks", "low_level": f"the level of {n}+ repeated lows",
                 "vol_avg": f"average volume of last {n}", "change": f"% change over {n} candles"}[kind]
     m = op.get("mult")
     return f"{float(m):g} x {base}" if m not in (None, "", 1, 1.0) else base
@@ -169,6 +186,10 @@ TEMPLATES = [
     {"name": "Bollinger snap-back", "side": "long", "timeframe": "1h", "stop_pct": 2, "target_pct": 2, "max_bars": 12,
      "description": "Buy when price dips below the lower Bollinger band, betting it snaps back to the average.",
      "conditions": [{"left": _o("price"), "op": "cross_below", "right": _o("bb_lower", 20, k=2)}]},
+    {"name": "Fourth visit to a triple peak", "side": "short", "timeframe": "1h", "stop_pct": 1, "target_pct": 1, "max_bars": 48,
+     "description": "Sell when price comes back to a level where it already peaked 3 times, betting it turns back a 4th time. "
+                    "In our test on 27 markets this lost a little after costs, so use it to learn and get alerts, not as a money maker.",
+     "conditions": [{"left": _o("high"), "op": "cross_above", "right": _o("peak_level", 3)}]},
     {"name": "MACD momentum short", "side": "short", "timeframe": "1h", "stop_pct": 2, "target_pct": 3, "max_bars": 24,
      "description": "Sell when momentum turns down (MACD crosses below its signal) while price is under its 50 average.",
      "conditions": [{"left": _o("macd"), "op": "cross_below", "right": _o("macd_signal")},

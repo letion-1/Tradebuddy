@@ -26,6 +26,7 @@ from .analyst import TelegramAnalyst
 from .watch import MarketWatch
 from .tweets import TweetDrafts
 from .telegram_bot import TelegramButtons
+from . import patterns
 from .scanner import Scanner
 
 LOG_FILE = Path(env("TA_LOG", str(Path(__file__).resolve().parent.parent / "data" / "tradebuddy.log")))
@@ -110,6 +111,11 @@ def L() -> LiveTrader:
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/patterns.js")
+def patterns_js():
+    return FileResponse(STATIC / "patterns.js", media_type="text/javascript")
 
 
 # ---------------------------------------------------------------- status & watchlist
@@ -381,7 +387,8 @@ def bars(key: str, tf: str = "1h", strategy_id: int | None = None):
         trades = strategies.backtest(strategies.resample(raw, st["timeframe"]), st)["trades"]
         trades = [t for t in trades if t["exit_ts"] >= since]
     return {"key": key, "tf": tf, "candles": candles, "read": assistant.technical_read(raw, tf),
-            "alerts": al, "trades": trades}
+            "alerts": al, "trades": trades,
+            "patterns": patterns.on_chart(patterns.finished(strategies.resample(raw, tf), strategies.TIMEFRAMES[tf]))}
 
 
 @app.post("/api/bars/refresh")
@@ -483,6 +490,11 @@ def ask_assistant(body: dict):
         return assistant.answer(S(), body.get("messages") or [])
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+
+
+@app.get("/api/patterns")
+def pattern_library():
+    return {"candles": patterns.library(), "levels": patterns.TESTED_LEVEL, "markets": 27}
 
 
 @app.get("/api/glossary")
