@@ -69,7 +69,7 @@ def demo_scanner(tmp_path):
     for k, df in b.items():
         db.set_price(k, float(df["close"].iloc[-1]), df.index[-1].isoformat())
     costs = {"crypto": {"fee_bps": 10, "spread_bps": 4, "slippage_bps": 5}, "forex": {"fee_bps": 0, "spread_bps": 1.5}}
-    return SimpleNamespace(db=db, bars=b, s=SimpleNamespace(instruments=insts, costs=costs))
+    return SimpleNamespace(db=db, bars=b, s=SimpleNamespace(instruments=insts, costs=costs, scan_interval_min=15))
 
 
 def test_templates_run_on_demo_data_and_watch(tmp_path, monkeypatch):
@@ -125,3 +125,16 @@ def test_ai_chat_routes_to_openrouter(tmp_path, monkeypatch):
     db = DB(tmp_path / "t.db")
     assert analyst.ai_blocked(db) is None
     assert analyst.ai_chat(db, "sys", [{"role": "user", "content": "hi"}]) == "OR:hi"
+
+
+def test_watch_catches_a_candle_that_finished_between_scans(tmp_path):
+    sc = demo_scanner(tmp_path)
+    key = next(iter(sc.bars))
+    df = sc.bars[key].copy()
+    df["close"] = 100.0
+    df.iloc[-3, df.columns.get_loc("close")] = 120.0       # true for one 5-minute candle only
+    sc.bars = {key: df}
+    strategies.save(sc.db, {"name": "pop", "watch": True, "timeframe": "5m", "symbols": [key],
+                            "conditions": [{"left": {"ind": "price"}, "op": ">", "right": {"ind": "number", "value": 110}}]})
+    assert len(strategies.check_watched(sc)) == 1
+    assert strategies.check_watched(sc) == []

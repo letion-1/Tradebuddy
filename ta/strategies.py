@@ -464,7 +464,8 @@ def review(scanner, sid: int) -> dict:
 
 # ---------------------------------------------------------------- live watch (after each scan)
 def check_watched(scanner, notify_fn=None) -> list[dict]:
-    """For every watched strategy, record (and push) a signal when the latest finished candle fires."""
+    """For every watched strategy, record (and push) a signal when the latest finished candle fires,
+    or an earlier one that finished since the previous scan. At most one signal per market per scan."""
     db = scanner.db
     ensure_schema(db)
     fired = []
@@ -478,9 +479,15 @@ def check_watched(scanner, notify_fn=None) -> list[dict]:
             if len(df) < 3:
                 continue
             done = df.iloc[:-1] if strat["timeframe"] != "5m" else df   # the newest higher-TF candle is still forming
-            if done.empty or not bool(signals(done, strat).iloc[-1]):
+            if done.empty:
                 continue
-            bar_ts = done.index[-1].isoformat()
+            ends = done.index + pd.Timedelta(TIMEFRAMES[strat["timeframe"]])
+            fresh = ends >= raw.index[-1] - pd.Timedelta(minutes=scanner.s.scan_interval_min)
+            fresh[-1] = True
+            hits = done.index[signals(done, strat).to_numpy(bool) & fresh]
+            if not len(hits):
+                continue
+            bar_ts = hits[-1].isoformat()
             price = float(raw["close"].iloc[-1])
             cur = db.execute("INSERT OR IGNORE INTO strategy_signals(strategy_id, instrument_key, bar_ts, side, price,"
                              " created_at) VALUES(?,?,?,?,?,?)",

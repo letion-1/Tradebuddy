@@ -338,7 +338,7 @@
   </section>
 
   <section id="alerts">
-    <div class="learn">Every few minutes the scanner checks all your markets for unusual activity: much more trading than normal for the time of day, or a sharp price move. Each alert lists the evidence <b>for</b> it and the reasons to be careful (<b>against</b>). The score (0 to 100) is how unusual and well-supported it is, not a buy signal. "Paper buy" practises a trade with pretend money.</div>
+    <div class="learn">Every 15 minutes the scanner checks all your markets for unusual activity: much more trading than normal for the time of day, or a sharp price move. Each alert lists the evidence <b>for</b> it and the reasons to be careful (<b>against</b>). The score (0 to 100) is how unusual and well-supported it is, not a buy signal. "Paper buy" practises a trade with pretend money.</div>
     <div class="bar">
       <select id="f-market"><option value="">All markets</option><option>crypto</option><option>stocks</option><option>forex</option><option>futures</option><option>options</option></select>
       <select id="f-score"><option value="0">Any score</option><option value="40">40+</option><option value="60">60+</option><option value="75">75+</option></select>
@@ -454,7 +454,7 @@ let current = "home";
 async function loadAlerts(){
   const m = $("#f-market").value, s = $("#f-score").value;
   const rows = await api(`/api/alerts?min_score=${s}${m?`&market=${m}`:""}`);
-  if(!rows.length){ $("#alert-list").innerHTML = `<div class="empty">No alerts yet. The scanner runs every few minutes.</div>`; return }
+  if(!rows.length){ $("#alert-list").innerHTML = `<div class="empty">No alerts yet. The scanner runs every 15 minutes.</div>`; return }
   $("#alert-list").innerHTML = rows.map(a => {
     const cls = a.score>=70?"s-hi":a.score>=45?"s-mid":"s-lo";
     const ev = (a.evidence||[]).map(e => `<li>${esc(e.text)}<small>${esc(e.source)}${e.timestamp?" · "+t(e.timestamp):""}${e.url?` · <a href="${esc(e.url)}" target="_blank" rel="noopener">source</a>`:""}</small></li>`).join("");
