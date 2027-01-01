@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-from . import analyst
+from . import analyst, areas
 from .db import DB
 from .detect.levels import find_levels
 
@@ -150,6 +150,8 @@ def describe_operand(op: dict) -> str:
 
 
 def describe(strat: dict) -> str:
+    if strat.get("area"):
+        return areas.describe(strat["area"], strat.get("trade", False))
     conds = " AND ".join(f"{describe_operand(c['left'])} {OPS.get(c.get('op'), c.get('op'))} {describe_operand(c['right'])}"
                          for c in strat.get("conditions", []))
     side = "Buy" if strat.get("side", "long") == "long" else "Sell (short)"
@@ -217,6 +219,14 @@ def ensure_schema(db: DB) -> None:
 
 
 def clean_spec(d: dict) -> dict:
+    if d.get("area"):       # a stretch of chart to watch, not trading rules: see areas.py
+        symbols = [s for s in (d.get("symbols") or []) if s]
+        if len(symbols) != 1:
+            raise ValueError("A marked area belongs to one market")
+        return {"name": (d.get("name") or "Marked area").strip()[:80], "description": (d.get("description") or "").strip()[:2000],
+                "side": "short", "timeframe": d["timeframe"] if d.get("timeframe") in TIMEFRAMES else "1h",
+                "symbols": symbols, "conditions": [], "area": areas.clean(d["area"]),
+                "trade": bool(d.get("trade"))}
     conds = d.get("conditions") or []
     if not conds:
         raise ValueError("Add at least one condition")
@@ -250,7 +260,8 @@ def _row(r: dict) -> dict:
 
 def list_all(db: DB) -> list[dict]:
     ensure_schema(db)
-    return [_row(r) for r in db.query("SELECT * FROM strategies ORDER BY id DESC")]
+    at = areas.states(db)
+    return [{**_row(r), "area_state": at.get(r["id"])} for r in db.query("SELECT * FROM strategies ORDER BY id DESC")]
 
 
 def get(db: DB, sid: int) -> dict:
@@ -266,17 +277,24 @@ def save(db: DB, d: dict, sid: int | None = None) -> int:
     spec = clean_spec(d)
     now = datetime.now(timezone.utc).isoformat()
     if sid:
+        old = get(db, sid)
         db.execute("UPDATE strategies SET name=?, spec=?, watch=?, updated_at=? WHERE id=?",
                    (spec["name"], json.dumps(spec), int(bool(d.get("watch"))), now, sid))
+        if spec.get("area") and (spec["area"] != old.get("area") or not old["watch"]):
+            areas.reset(db, sid)
         return sid
-    return db.execute("INSERT INTO strategies(name, spec, watch, created_at, updated_at) VALUES(?,?,?,?,?)",
+    sid = db.execute("INSERT INTO strategies(name, spec, watch, created_at, updated_at) VALUES(?,?,?,?,?)",
                       (spec["name"], json.dumps(spec), int(bool(d.get("watch"))), now, now)).lastrowid
+    if spec.get("area"):
+        areas.reset(db, sid)
+    return sid
 
 
 def delete(db: DB, sid: int) -> None:
     ensure_schema(db)
     db.execute("DELETE FROM strategies WHERE id=?", (sid,))
     db.execute("DELETE FROM strategy_signals WHERE strategy_id=?", (sid,))
+    areas.forget(db, sid)
 
 
 # ---------------------------------------------------------------- testing on past prices
@@ -292,7 +310,7 @@ def resample(df: pd.DataFrame, tf: str) -> pd.DataFrame:
 
 
 def signals(df: pd.DataFrame, strat: dict) -> pd.Series:
-    mask = pd.Series(True, index=df.index)
+    mask = pd.Series(bool(strat["conditions"]), index=df.index)      # a marked area has no trading rules
     for c in strat["conditions"]:
         mask &= condition_mask(df, c)
     return mask
@@ -491,6 +509,12 @@ def check_watched(scanner, notify_fn=None) -> list[dict]:
     ensure_schema(db)
     fired = []
     for strat in [s for s in list_all(db) if s["watch"]]:
+        if strat.get("area"):
+            try:
+                fired += _check_area(scanner, strat, notify_fn)
+            except Exception as e:  # noqa: BLE001
+                log.warning("area watch %s failed: %s", strat["id"], e)
+            continue
         keys = strat.get("symbols") or [i.key for i in scanner.s.instruments if i.market != "options"]
         for key in keys:
             raw = scanner.bars.get(key)
@@ -524,6 +548,29 @@ def check_watched(scanner, notify_fn=None) -> list[dict]:
                     except Exception as e:  # noqa: BLE001
                         log.warning("strategy push failed: %s", e)
     return fired
+
+
+def _check_area(scanner, strat: dict, notify_fn=None) -> list[dict]:
+    """Record every event since the last scan, but message only the newest: it says where things stand now."""
+    key, db = strat["symbols"][0], scanner.db
+    raw = scanner.bars.get(key)
+    if raw is None or raw.empty:
+        return []
+    events = areas.check(db, strat["id"], strat["area"], raw)
+    price, now = float(raw["close"].iloc[-1]), datetime.now(timezone.utc).isoformat()
+    for event, ts in events:
+        at = float(raw.at[ts, "high" if event == "peak" else "close"])
+        db.execute("INSERT OR IGNORE INTO strategy_signals(strategy_id, instrument_key, bar_ts, side, price, created_at)"
+                   " VALUES(?,?,?,?,?,?)", (strat["id"], key, f"{ts.isoformat()} {event}", event, at, now))
+    if events and notify_fn:
+        try:
+            notify_fn(areas.message(strat["name"], key, strat["area"], *events[-1], price))
+        except Exception as e:  # noqa: BLE001
+            log.warning("area push failed: %s", e)
+    live = getattr(scanner, "live", None)
+    if events and events[-1][0] == "peak" and strat.get("trade") and live is not None:
+        live.propose_from_area(key, strat["area"], strat["name"])
+    return [{"strategy": strat["name"], "instrument_key": key, "side": e, "price": price} for e, _ in events]
 
 
 def recent_signals(db: DB, limit: int = 50) -> list[dict]:

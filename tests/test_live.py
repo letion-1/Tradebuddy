@@ -106,6 +106,36 @@ def test_approve_sends_order_with_stop_and_target(setup):
     assert req["sl"] < req["price"] < req["tp"]
 
 
+AREA = {"high": 1.1010, "low": 1.0910, "from": 1, "to": 2}      # stop 1.1035, target 1.0960; bid is 1.1000
+
+
+def test_marked_peak_waits_for_approval_then_sells_with_stop_and_target(setup):
+    lt, fake = setup
+    pid = lt.propose_from_area("forex:EUR_USD", AREA, "my peak")
+    assert fake.sent == [] and lt.db.one("SELECT status FROM live_proposals")["status"] == "pending"
+    assert lt.approve(pid)["status"] == "filled"
+    req = fake.sent[0]
+    assert req["type"] == 1 and req["sl"] == pytest.approx(1.1035) and req["tp"] == pytest.approx(1.0960)
+
+
+@pytest.mark.parametrize("bid", [1.0985, 1.1025, 1.2])
+def test_marked_peak_suggests_nothing_when_mt5_price_is_elsewhere(setup, bid):
+    lt, fake = setup
+    fake.bid = bid
+    assert lt.propose_from_area("forex:EUR_USD", AREA, "my peak") is None
+    assert "no longer close enough" in lt.db.one("SELECT text FROM live_events ORDER BY id DESC")["text"]
+
+
+def test_marked_peak_says_why_a_market_cannot_be_traded(setup, monkeypatch):
+    lt, fake = setup
+    assert lt.tradable("forex:EUR_USD") == (True, "")
+    assert not lt.tradable("crypto:BTC/USDT")[0]
+    lt.set_kill(True)
+    assert lt.propose_from_area("forex:EUR_USD", AREA, "my peak") is None
+    monkeypatch.setenv("LIVE_TRADING", "0")
+    assert not lt.tradable("forex:EUR_USD")[0]
+
+
 def test_real_account_refused(setup):
     lt, fake = setup
     fake.trade_mode = 2
