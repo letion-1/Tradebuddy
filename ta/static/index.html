@@ -788,6 +788,7 @@ function drawChart(){
   // last price tag
   const lastY = Y(cl[n-1]), lastCol = cl[n-1] >= cd[n-1][1] ? up : down;
   g.fillStyle = lastCol; g.fillRect(L+pw+2, lastY-10, R-4, 20); g.fillStyle = "#fff"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(fmtp(cl[n-1]), L+pw+8, lastY);
+  if(window.drawPatterns) drawPatterns(g, {cd, X, Y, pTop, ph, L, pw, step});
   // volume
   const vmax = Math.max(...cd.map(k => k[5])) || 1;
   cd.forEach((k,i) => { g.fillStyle = k[4]>=k[1] ? up : down; g.globalAlpha = .45; const hh = k[5]/vmax*vh; g.fillRect(X(i)-bw/2, vTop+vh-hh, bw, hh) }); g.globalAlpha = 1;
@@ -969,5 +970,6 @@ function load(){ header(); ({home:loadHome, charts:loadChart, strategies:loadStr
 load(); loadWatch(); renderChat();
 setInterval(() => { if(!["strategies","assistant","learn"].includes(current)) load(); else header() }, 60000);
 </script>
+<script src="/patterns.js"></script>
 </body>
 </html>

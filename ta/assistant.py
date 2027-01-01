@@ -14,7 +14,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import analyst, strategies
+from . import analyst, patterns, strategies
 from .sources import intel as intel_src
 
 log = logging.getLogger("assistant")
@@ -36,6 +36,10 @@ GLOSSARY = {
     "trend": "The general direction over time. Higher highs and higher lows = uptrend; the opposite = downtrend.",
     "support": "A price level where buyers have stepped in before, so falls often pause there.",
     "resistance": "A price level where sellers have stepped in before, so rises often pause there.",
+    "triple top": "Three peaks at about the same price. In our own test a 4th turn came 47% of the time after three, no "
+                  "better than random charts (50%), so treat it as a level to watch, not a prediction.",
+    "candlestick pattern": "A shape made by 1 to 3 candles, such as a hammer. It shows who was stronger, buyers or sellers. "
+                           "In our test these shapes did not predict the next move.",
     "breakout": "When price moves above resistance (or below support) and keeps going.",
     "sma": "Simple Moving Average: the average close of the last n candles. Price above a rising SMA suggests an uptrend.",
     "ema": "Exponential Moving Average: like the SMA but weights recent candles more, so it reacts faster.",
@@ -154,6 +158,8 @@ def _context(scanner, question: str, keys: list[str]) -> str:
         for tf in ("15m", "1h", "4h"):
             r = technical_read(df, tf)
             parts.append(f"\nTECHNICAL READ {key} {tf}: " + "; ".join(f"{i['label']}: {i['value']}" for i in r["items"]))
+            done = patterns.finished(strategies.resample(df, tf), strategies.TIMEFRAMES[tf])
+            parts.append(f"CHART PATTERNS {key} {tf}: {patterns.summary(done)}")
     strats = strategies.list_all(scanner.db)[:6]
     if strats:
         parts.append("\nTHEIR SAVED STRATEGIES:")

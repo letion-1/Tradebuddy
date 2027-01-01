@@ -108,6 +108,7 @@ Beginner help (on by default, toggle at the bottom left) adds plain-words explan
 - **My strategies**: write a technique as rules (all must be true), e.g. "RSI(14) crosses above 30 AND price above SMA(100)", with stop %, target % and a time exit. "Test on past prices" replays the ~3 weeks of bars the scanner holds, entering at the next candle's open, stop first if a candle hits both, costs from watchlist.yaml taken off. "AI review" asks the AI to judge it for a beginner (free rule-based review without a key). "Watch it live" checks it after every scan and sends a Telegram heads-up when it fires. It never places orders.
 - **Assistant**: a chat coach. With `ANTHROPIC_API_KEY` it answers with Claude using your prices, alerts, news and strategies (same model, `ANALYST_MONTHLY_CAP_USD` cap and spend record as the Telegram analyst). Without a key it still explains trading words, reads the chart of any symbol you name, and gives the free market summary.
 - **Learn**: a first-timer's path and a glossary.
+- **Patterns** (on Charts and Learn): marks prices where the chart turned back 3 or more times (numbered 1, 2, 3...) and 11 candlestick patterns, each explained in plain words next to how it did in our own test. None beat chance on the 27 watchlist markets (Jan 2027; numbers and method in `ta/patterns.py`). "Repeated peak level" is also a building block in My strategies, with a ready example, "Fourth visit to a triple peak".
 
 ## Live trading (MT5)
 
