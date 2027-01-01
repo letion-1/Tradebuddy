@@ -2,7 +2,7 @@
 # "All markets" = broad coverage of a defined list, not every instrument.
 
 scanner:
-  interval_minutes: 5        # how often the scan runs
+  interval_minutes: 15       # how often the scan runs (each scan also checks the 5-minute bars since the last one)
   push_min_score: 60         # alerts at or above this go to Telegram/email/WhatsApp; all go to the dashboard
   cooldown_minutes: 90       # no repeat alert for the same symbol + kind inside this window
   baseline_days: 20          # days of history for "normal volume at this time of day"

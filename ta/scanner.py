@@ -56,8 +56,9 @@ class Scanner:
         now = datetime.now(timezone.utc).isoformat()
         self.db.set_price(inst.key, float(df["close"].iloc[-1]), now)
 
-        rv = time_of_day_rvol(df, self.s.baseline_days)
-        px = price_stats(df, inst.market)
+        # Look at every bar since the last scan, including the one that was still forming back then.
+        rv = time_of_day_rvol(df, self.s.baseline_days, recent_min=self.s.scan_interval_min)
+        px = price_stats(df, inst.market, recent_min=self.s.scan_interval_min)
         metrics = {**(rv or {}), **px}
         triggers: list[str] = [] if inst.market == "options" else bar_triggers(rv, px, th)
         contracts: list[dict] = []

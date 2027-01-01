@@ -167,3 +167,28 @@ def test_alpaca_bars_parse(monkeypatch):
     df = broker_apis.AlpacaSource().bars(Instrument("AAPL", "stocks", "alpaca"), 5, 2)
     assert len(df) == 78 and str(df.index.tz) == "America/New_York"
     assert df.attrs["delay_min"] == 0
+
+
+def test_spike_between_scans_is_still_seen():
+    df = make_bars()
+    df.iloc[-3, df.columns.get_loc("volume")] *= 8         # 10 minutes before the latest bar
+    assert time_of_day_rvol(df)["slot_rvol"] < 2           # the latest bar alone misses it
+    assert time_of_day_rvol(df, recent_min=15)["slot_rvol"] > 4
+
+
+def test_move_between_scans_counts_only_if_it_held():
+    close = make_bars().columns.get_loc("close")
+    held, faded = make_bars(), make_bars()
+    held.iloc[-4:, close] *= 1.02                          # jumped 15 minutes ago and stayed there
+    faded.iloc[-4:-1, close] *= 1.02                       # jumped, then came all the way back
+    assert abs(price_stats(held, "crypto")["z_3bar"]) < 3
+    assert price_stats(held, "crypto", recent_min=15)["z_3bar"] > 3
+    assert price_stats(faded, "crypto", recent_min=15)["z_3bar"] < 3
+
+
+def test_lookback_does_not_reach_across_a_market_close():
+    df = make_bars()
+    df = df[(df.index.hour >= 9) & (df.index.hour < 15)]
+    df = df[df.index <= pd.Timestamp("2026-12-18 09:00", tz="UTC")]      # first bar of a new day
+    df.iloc[-2, df.columns.get_loc("volume")] *= 20                      # yesterday's closing spike
+    assert time_of_day_rvol(df, recent_min=15)["slot_rvol"] < 2

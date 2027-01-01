@@ -4,6 +4,8 @@ Scans a defined watchlist across crypto, stocks/ETFs, forex, futures and options
 
 ## What each scan does
 
+Scans run every 15 minutes (`interval_minutes` in `config/watchlist.yaml`). Each one checks every 5-minute bar since the scan before it, so a short spike in between is still caught.
+
 1. **Fetch** 5-minute bars for every instrument, plus extras: crypto funding, open interest and large trades; option chains.
 2. **Detect**
    - Volume vs the **same time of day** on the previous 20 days (per bar and cumulative for the day)
