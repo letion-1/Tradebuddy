@@ -19,7 +19,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 import pandas as pd
 from pydantic import BaseModel
 
-from . import assistant, paper, strategies, traders
+from . import assistant, paper, predictions, strategies, traders
 from .config import env
 from .live import LiveTrader
 from .analyst import TelegramAnalyst
@@ -366,7 +366,7 @@ def bars(key: str, tf: str = "1h", strategy_id: int | None = None):
     if raw is None or raw.empty:
         return {"key": key, "tf": tf, "candles": [], "read": {"items": [], "summary": "No prices yet. The first scan "
                 "takes a minute or two after starting."}, "alerts": [], "trades": []}
-    df = strategies.resample(raw, tf).iloc[-400:]
+    df = strategies.resample(raw, tf).iloc[-2000:]
     candles = [[int(ts.timestamp()), float(r.open), float(r.high), float(r.low), float(r.close), float(r.volume)]
                for ts, r in df.iterrows()]
     since = df.index[0].isoformat()
@@ -382,6 +382,46 @@ def bars(key: str, tf: str = "1h", strategy_id: int | None = None):
         trades = [t for t in trades if t["exit_ts"] >= since]
     return {"key": key, "tf": tf, "candles": candles, "read": assistant.technical_read(raw, tf),
             "alerts": al, "trades": trades}
+
+
+@app.post("/api/bars/refresh")
+def refresh_bars(key: str):
+    return {"updated": S().refresh(key)}
+
+
+# ---------------------------------------------------------------- my predictions (guesses, never trades)
+class PredictionIn(BaseModel):
+    instrument_key: str
+    direction: str
+    horizon: str
+    target: float | None = None
+    note: str | None = None
+
+
+@app.get("/api/predictions")
+def list_predictions():
+    return predictions.listing(S().db)
+
+
+@app.post("/api/predictions")
+def place_prediction(p: PredictionIn):
+    s = S()
+    s.refresh(p.instrument_key, max_age_s=20)     # start from the price now, not from the last scan
+    try:
+        return predictions.place(s.db, s.bars.get(p.instrument_key), **p.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.delete("/api/predictions/{pid}")
+def cancel_prediction(pid: int):
+    try:
+        predictions.cancel(S().db, pid)
+    except KeyError:
+        raise HTTPException(404, "No such prediction") from None
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- my strategies
