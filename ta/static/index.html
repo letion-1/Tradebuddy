@@ -562,12 +562,13 @@ async function quickOrder(key, side, alertId){
 }
 
 async function loadWatch(){
-  const rows = await api("/api/watchlist");
+  const rows = watchRows = await api("/api/watchlist"); fillKeySelects();
   $("#watch-table").innerHTML = `<tr><th>Market</th><th>Symbol</th><th>Source</th><th class="n">Last</th><th>Updated</th><th>Last alert</th><th>Problem</th></tr>` +
     rows.map(r => `<tr><td>${r.market}</td><td>${esc(r.label)}</td><td class="muted" title="${esc(r.source_detail||"")}">${esc(r.source)}</td><td class="n">${num(r.price,5)}</td>
       <td class="muted">${t(r.price_ts)}</td><td>${r.last_alert?`${Math.round(r.last_alert.score)} · ${esc(r.last_alert.headline)}`:""}</td>
       <td class="down">${esc(r.error||"")}</td></tr>`).join("");
-  $("#order-key").innerHTML = rows.map(r => `<option value="${r.key}">${esc(r.key)}</option>`).join("");
+  const ok = $("#order-key"), was = ok.value;
+  ok.innerHTML = rows.map(r => `<option value="${esc(r.key)}">${esc(r.label)} · ${esc(r.market)}</option>`).join(""); if(was) ok.value = was;
 }
 
 async function loadTraders(){
@@ -580,7 +581,7 @@ async function loadTraders(){
      : `<tr><td colspan="10" class="muted">No closed calls yet. Calls are scored when their horizon passes.</td></tr>`);
   const calls = await api("/api/traders/calls");
   $("#calls-table").innerHTML = `<tr><th>Posted</th><th>Trader</th><th>Symbol</th><th>Dir</th><th class="n">Ref</th><th class="n">Horizon</th><th>Status</th><th class="n">After cost</th><th>Source</th></tr>` +
-    calls.map(c => `<tr><td class="muted">${t(c.called_at)}</td><td>${esc(c.trader)}</td><td>${esc(c.instrument_key)}</td><td>${c.direction}</td>
+    calls.map(c => `<tr><td class="muted">${t(c.called_at)}</td><td>${esc(c.trader)}</td><td>${esc(labelOf(c.instrument_key))}</td><td>${c.direction}</td>
       <td class="n">${num(c.ref_price,5)}</td><td class="n">${c.horizon_hours}h</td><td>${c.status}</td><td class="n">${pct(c.ret_after_cost_pct)}</td>
       <td>${c.source_url?`<a href="${esc(c.source_url)}" target="_blank" rel="noopener">post</a>`:""}</td></tr>`).join("");
 }
@@ -598,11 +599,11 @@ async function loadPaper(){
   $("#paper-stats").innerHTML = [["Equity",num(p.equity)],["Cash",num(p.cash)],["Return",pct(p.return_pct)],["Fees paid",num(p.fees_paid)]]
     .map(([k,v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join("");
   $("#pos-table").innerHTML = `<tr><th>Instrument</th><th class="n">Qty</th><th class="n">Avg</th><th class="n">Last</th><th class="n">Value</th><th class="n">Unrealized</th></tr>` +
-    (p.positions.length ? p.positions.map(x => `<tr><td>${esc(x.instrument_key)}</td><td class="n">${num(x.qty,4)}</td><td class="n">${num(x.avg_price,5)}</td>
+    (p.positions.length ? p.positions.map(x => `<tr><td>${esc(labelOf(x.instrument_key))}</td><td class="n">${num(x.qty,4)}</td><td class="n">${num(x.avg_price,5)}</td>
     <td class="n">${num(x.last,5)}</td><td class="n">${num(x.value)}</td><td class="n ${x.unrealized>=0?'up':'down'}">${num(x.unrealized)}</td></tr>`).join("")
     : `<tr><td colspan="6" class="muted">No open positions</td></tr>`);
   $("#ord-table").innerHTML = `<tr><th>Time</th><th>Instrument</th><th>Side</th><th class="n">Qty</th><th class="n">Ref</th><th class="n">Fill</th><th class="n">Fees</th></tr>` +
-    p.orders.map(o => `<tr><td class="muted">${t(o.created_at)}</td><td>${esc(o.instrument_key)}</td><td>${o.side}</td><td class="n">${num(o.qty,4)}</td>
+    p.orders.map(o => `<tr><td class="muted">${t(o.created_at)}</td><td>${esc(labelOf(o.instrument_key))}</td><td>${o.side}</td><td class="n">${num(o.qty,4)}</td>
     <td class="n">${num(o.ref_price,5)}</td><td class="n">${num(o.fill_price,5)}</td><td class="n">${num(o.fees)}</td></tr>`).join("");
   drawEquity(p.equity_curve.map(r => r.equity));
 }
@@ -669,7 +670,7 @@ async function loadLive(){
   $("#ev-table").innerHTML = d.events.map(e => `<tr><td style="white-space:nowrap">${t(e.ts)}</td><td class="${e.level==='info'?'':'down'}">${esc(e.text)}</td></tr>`).join("") || `<tr><td class="muted">Empty</td></tr>`;
   const keys = (await api("/api/watchlist")).filter(w => w.market !== "options");
   const sel = $("#live-key"), cur = sel.value;
-  sel.innerHTML = keys.map(w => `<option value="${esc(w.key)}">${esc(w.key)}</option>`).join(""); if(cur) sel.value = cur;
+  sel.innerHTML = keys.map(w => `<option value="${esc(w.key)}">${esc(w.label)} · ${esc(w.market)}</option>`).join(""); if(cur) sel.value = cur;
 }
 async function approve(id, side, sym, vol){
   if(!confirm(`Send a real ${side.toUpperCase()} order for ${vol} lots of ${sym} to MetaTrader 5?`)) return;
@@ -831,7 +832,7 @@ async function loadBars(){
 
 // ---------------------------------------------------------------- predictions
 const lastPrice = () => { const c = chart.data?.key===chart.key ? chart.data.candles : []; return c.length ? c[c.length-1][4] : null };
-const labelOf = key => watchRows.find(r => r.key===key)?.label || key.split(":").slice(1).join(":");
+const labelOf = key => (watchRows.find(r => r.key===key)?.label || key.split(":").slice(1).join(":")) + (key.startsWith("options:") ? " options" : "");
 const when = iso => new Date(iso).toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
 
 function draftProblem(){
@@ -1229,7 +1230,7 @@ async function loadStrategies(){
   const was = [...document.querySelectorAll("#st-syms input:checked")].map(i => i.value);
   $("#st-syms").innerHTML = syms.map(r => `<label><input type="checkbox" value="${esc(r.key)}" ${was.includes(r.key)?"checked":""}>${esc(r.label)}</label>`).join("");
   if(!$("#st-conds").children.length) fillForm(SM.templates[0]);
-  $("#st-signals").innerHTML = SM.signals.length ? SM.signals.slice(0,8).map(g => AREA_EVENT[g.side] ? `<div style="padding:6px 0;border-top:1px solid var(--line)"><b style="color:var(--text)">${esc(g.strategy||"?")}</b>: price <span class="${AREA_EVENT[g.side][1]}">${AREA_EVENT[g.side][0]}</span> ${esc(labelOf(g.instrument_key))} at ${fmtp(g.price)}<br><small>${t(g.created_at)}</small></div>` : `<div style="padding:6px 0;border-top:1px solid var(--line)"><b style="color:var(--text)">${esc(g.strategy||"?")}</b> fired on ${esc(g.instrument_key)} at ${fmtp(g.price)} <span class="${g.side==="long"?"up":"down"}">${g.side==="long"?"buy":"sell"}</span><br><small>${t(g.created_at)}</small></div>`).join("")
+  $("#st-signals").innerHTML = SM.signals.length ? SM.signals.slice(0,8).map(g => AREA_EVENT[g.side] ? `<div style="padding:6px 0;border-top:1px solid var(--line)"><b style="color:var(--text)">${esc(g.strategy||"?")}</b>: price <span class="${AREA_EVENT[g.side][1]}">${AREA_EVENT[g.side][0]}</span> ${esc(labelOf(g.instrument_key))} at ${fmtp(g.price)}<br><small>${t(g.created_at)}</small></div>` : `<div style="padding:6px 0;border-top:1px solid var(--line)"><b style="color:var(--text)">${esc(g.strategy||"?")}</b> fired on ${esc(labelOf(g.instrument_key))} at ${fmtp(g.price)} <span class="${g.side==="long"?"up":"down"}">${g.side==="long"?"buy":"sell"}</span><br><small>${t(g.created_at)}</small></div>`).join("")
     : "Turn on \"Watch it live\" on a strategy to get told when it fires.";
   aiState();
 }
@@ -1240,7 +1241,7 @@ $("#st-addc").onclick = () => condRow({left:{ind:"price"}, op:">", right:{ind:"s
 function statTile(label, val, help){ return `<div class="stat"><span>${label}</span><b>${val}</b><small class="bonly">${help}</small></div>` }
 function renderTest(res){
   const o = res.overall, v = res.verdict;
-  const rows = res.per_symbol.map(r => `<tr><td>${esc(r.instrument_key)}</td><td class="n">${r.n}</td><td class="n">${r.win_rate==null?"-":num(r.win_rate*100,0)+"%"}</td>
+  const rows = res.per_symbol.map(r => `<tr><td>${esc(labelOf(r.instrument_key))}</td><td class="n">${r.n}</td><td class="n">${r.win_rate==null?"-":num(r.win_rate*100,0)+"%"}</td>
      <td class="n">${pct(r.avg_pct)}</td><td class="n">${pct(r.total_pct)}</td><td class="n">${pct(r.buy_hold_pct)}</td><td class="n">${pct(r.max_dd_pct)}</td>
      <td>${r.signal_now?'<span class="chip good">active now</span>':""}</td>
      <td>${editing?`<button class="btn" onclick="chart.strat='${editing}';openChart('${esc(r.instrument_key)}')">Chart</button>`:""}</td></tr>`).join("");

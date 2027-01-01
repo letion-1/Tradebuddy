@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 
 from .db import DB
+from .models import title_of
 
 log = logging.getLogger("predictions")
 
@@ -147,7 +148,7 @@ def score(db: DB, bars: dict[str, pd.DataFrame], notify_fn=None) -> list[dict]:
 
 
 def message(p: dict, st: dict) -> str:
-    sym = p["instrument_key"].split(":", 1)[1]
+    sym = title_of(p["instrument_key"])
     said = f"You said {sym} would go {p['direction']}" + (f" to {p['target']:.6g}" if p["target"] else "")
     head = {"right": "✅ Your prediction was right.", "wrong": "❌ Your prediction was wrong.",
             "flat": "➖ No change, so this one does not count."}[p["status"]]

@@ -97,7 +97,7 @@ def test_assistant_free_mode_teaches_and_reads(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     sc = demo_scanner(tmp_path)
     r = assistant.answer(sc, [{"role": "user", "content": "what is a stop loss and how does bitcoin look?"}])
-    assert r["by"] == "free" and "STOP LOSS" in r["reply"] and "crypto:BTC/USDT" in r["reply"]
+    assert r["by"] == "free" and "STOP LOSS" in r["reply"] and "BTC/USDT" in r["reply"]
     read = assistant.technical_read(sc.bars["crypto:BTC/USDT"], "1h")
     assert {i["label"] for i in read["items"]} >= {"Trend", "RSI(14)"}
 

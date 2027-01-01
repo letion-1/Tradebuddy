@@ -124,7 +124,7 @@ def investigate(db: DB, inst: Instrument, triggers: list[str], m: dict, *, th: d
     score = float(max(0, min(100, score)))
 
     # --- summary -----------------------------------------------------------
-    name = inst.label or inst.symbol
+    name = inst.title
     parts = []
     if _ok(m.get("slot_rvol")) and m["slot_rvol"] >= 1.5:
         parts.append(f"{name} volume is {m['slot_rvol']:.1f}x its usual level for this time of day, and its price is"

@@ -19,6 +19,7 @@ import pandas as pd
 
 from . import analyst, areas
 from .db import DB
+from .models import title_of
 from .detect.levels import find_levels
 
 log = logging.getLogger("strategies")
@@ -542,7 +543,7 @@ def check_watched(scanner, notify_fn=None) -> list[dict]:
                 fired.append(sig)
                 if notify_fn:
                     try:
-                        notify_fn(f"Your strategy \"{strat['name']}\" fired on {key} at {price:.6g} "
+                        notify_fn(f"Your strategy \"{strat['name']}\" fired on {title_of(key)} at {price:.6g} "
                                   f"({'buy' if strat['side'] == 'long' else 'sell'}).\n{describe(strat)}\n"
                                   "This is a heads-up, not an order. Check the chart first.")
                     except Exception as e:  # noqa: BLE001

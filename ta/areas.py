@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 import pandas as pd
 
 from .db import DB
+from .models import title_of
 
 EDGE = 0.1              # how close counts as "at the peak", as a share of the area's height
 STOP = 0.25             # a suggested sell has its stop this far above the peak, same measure
@@ -114,7 +115,7 @@ def check(db: DB, sid: int, area: dict, raw: pd.DataFrame) -> list[tuple[str, pd
 
 
 def message(name: str, key: str, area: dict, event: str, ts: pd.Timestamp, price: float) -> str:
-    sym, lv = key.split(":", 1)[-1], levels(area)
+    sym, lv = title_of(key), levels(area)
     head = {"peak": f"👀 {sym} is back at the peak you marked ({area['high']:.6g}).",
             "drop": f"📉 {sym} went to the peak you marked ({area['high']:.6g}) and has now dropped below {lv['half']:.6g}.",
             "broke": f"📈 {sym} went through the peak you marked ({area['high']:.6g}) instead of dropping."}[event]

@@ -104,6 +104,7 @@ Thresholds are picked on the first 70% of history and judged only on the last 30
 ## Dashboard
 
 Home shows every market as a card with its price, 24h move and a small line of the last day; tap one for its chart.
+Markets with a MetaTrader symbol in `config/live.yaml` show it in their name, such as "Gold (XAUUSD)".
 Beginner help (on by default, toggle at the bottom left) adds plain-words explanations on every page; there is also a light theme.
 
 - **Charts & predictions**: candles on 5m to 1d (MetaTrader-style: mouse wheel or + and − to zoom, drag or arrow keys to scroll back, drag the price scale to stretch, F or the button for fullscreen), SMA 20/50, Bollinger bands, volume and RSI, scanner alerts as dots, and the trades of any saved strategy. The "What the chart says" panel explains trend, RSI, typical move and range in plain words. The open chart tops up its prices about once a minute.

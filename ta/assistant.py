@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from . import analyst, patterns, strategies
+from .models import title_of
 from .sources import intel as intel_src
 
 log = logging.getLogger("assistant")
@@ -127,7 +128,7 @@ def technical_read(df: pd.DataFrame, timeframe: str = "1h") -> dict:
 def mentioned_keys(scanner, text: str) -> list[str]:
     t = text.upper().replace("/", "").replace("_", "").replace("-", "")
     words = set(re.findall(r"[A-Z0-9=.]+", t))
-    aliases = {"BITCOIN": "BTC", "ETHEREUM": "ETH", "SOLANA": "SOL", "GOLD": "GC=F", "OIL": "CL=F", "CRUDE": "CL=F",
+    aliases = {"BITCOIN": "BTC", "ETHEREUM": "ETH", "SOLANA": "SOL", "GOLD": "GC=F", "XAU": "GC=F", "OIL": "CL=F", "CRUDE": "CL=F",
                "EURO": "EURUSD", "POUND": "GBPUSD", "YEN": "USDJPY", "NASDAQ": "NQ=F", "S&P": "ES=F", "SP500": "ES=F",
                "APPLE": "AAPL", "NVIDIA": "NVDA", "TESLA": "TSLA", "MICROSOFT": "MSFT"}
     words |= {v for k, v in aliases.items() if k in t}
@@ -138,7 +139,7 @@ def mentioned_keys(scanner, text: str) -> list[str]:
         sym = inst.symbol.upper().replace("/", "").replace("_", "")
         base = inst.symbol.split("/")[0].upper()
         label = (inst.label or "").upper()
-        if sym in words or base in words or (inst.market == "futures" and label and label in t):
+        if sym in words or base in words or (inst.mt5_name and inst.mt5_name.upper() in words) or (inst.market == "futures" and label and label in t):
             out.append(inst.key)
     return out[:4]
 
@@ -174,10 +175,10 @@ def free_answer(scanner, question: str, keys: list[str], why: str) -> str:
     for key in keys:
         df = scanner.bars.get(key)
         if df is None:
-            out.append(f"{key}: no prices yet. Wait for the next scan.")
+            out.append(f"{title_of(key)}: no prices yet. Wait for the next scan.")
             continue
         r = technical_read(df, "1h")
-        out.append(f"{key} now {r.get('price', 0):.6g}\n" + "\n".join(f"- {i['label']}: {i['value']}. {i['why']}"
+        out.append(f"{title_of(key)} now {r.get('price', 0):.6g}\n" + "\n".join(f"- {i['label']}: {i['value']}. {i['why']}"
                                                                        for i in r["items"]) + f"\n{r['summary']}")
     if not out:
         q = question.lower()

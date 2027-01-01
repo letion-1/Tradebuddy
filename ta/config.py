@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from .models import Instrument
+from .models import TITLES, Instrument
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -98,6 +98,15 @@ def _use_mt5_prices(instruments: list[Instrument]) -> None:
             inst.source = "mt5"
 
 
+def _add_mt5_names(instruments: list[Instrument]) -> None:
+    from .live.symbols import mt5_symbol
+    from .live.trader import load_live_config
+    live = load_live_config()
+    for inst in instruments:
+        inst.mt5_name = mt5_symbol(live, inst.key) or ""
+        TITLES[inst.key] = inst.title
+
+
 def load_settings(path: Path | None = None) -> Settings:
     path = path or Path(env("TA_WATCHLIST", str(ROOT / "config" / "watchlist.yaml")))
     cfg = yaml.safe_load(path.read_text())
@@ -117,6 +126,7 @@ def load_settings(path: Path | None = None) -> Settings:
                 label=item.pop("label", sym), extra=item,
             ))
 
+    _add_mt5_names(instruments)
     if not demo:
         _use_mt5_prices(instruments)
 
