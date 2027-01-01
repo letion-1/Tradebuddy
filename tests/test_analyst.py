@@ -144,15 +144,21 @@ def test_x_daily_cap(tmp_path, monkeypatch):
     monkeypatch.setenv("X_BEARER_TOKEN", "t")
     monkeypatch.setenv("X_MAX_POSTS_PER_DAY", "30")
     monkeypatch.setenv("X_POSTS_PER_UPDATE", "20")
+    clock = {"t": 1_000_000.0}
+    monkeypatch.setattr(intel_src, "_x_last", {"at": 0.0, "posts": []})
+    monkeypatch.setattr(intel_src.time, "time", lambda: clock["t"])
     calls = []
 
     def fake_get(url, **kw):
-        calls.append(url)
+        calls.append(kw["params"]["query"])
         return SimpleNamespace(raise_for_status=lambda: None,
                                json=lambda: {"data": [{"text": "hi", "public_metrics": {"like_count": 5}}] * 20})
     monkeypatch.setattr(intel_src.requests, "get", fake_get)
     assert len(intel_src.x_search(db)) == 20
-    assert intel_src.x_search(db) == []          # 20 + 20 > 30: skipped, nothing billed
+    assert len(intel_src.x_search(db)) == 20     # too soon: last posts reused, nothing billed
+    clock["t"] += 90_000
+    assert len(intel_src.x_search(db)) == 20     # 20 + 20 > 30: over the daily cap, still nothing billed
+    assert "min_likes:" in calls[0] and "min_faves" not in calls[0]     # X's API rejects min_faves
     assert len(calls) == 1 and intel_src.x_posts_used_today(db) == 20
 
 
