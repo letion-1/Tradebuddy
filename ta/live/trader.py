@@ -12,6 +12,7 @@ from typing import Any
 
 import yaml
 
+from .. import areas
 from ..config import ROOT, env
 from ..db import DB
 from .mt5_broker import BrokerError, MT5Broker, shared_broker
@@ -120,6 +121,42 @@ class LiveTrader:
             return self.propose(alert.instrument_key, side, alert_id=alert.id, reason=reason, source="alert")
         except (BrokerError, ValueError) as e:
             self.event(f"No proposal for {alert.instrument_key}: {e}", "warn")
+            return None
+
+    def tradable(self, instrument_key: str) -> tuple[bool, str]:
+        """Could this market be traded on the connected account at all? The reason is shown to a beginner."""
+        ok, why = self.armed()
+        if not ok:
+            return False, why
+        symbol = self.mt5_symbol(instrument_key)
+        if not symbol:
+            return False, "This market isn't linked to MT5"
+        try:
+            self.broker.symbol(symbol)
+        except BrokerError as e:
+            return False, str(e)
+        return True, ""
+
+    def propose_from_area(self, instrument_key: str, area: dict, name: str) -> int | None:
+        """Price is back at a peak they marked: suggest a sell with its stop above the peak and its target halfway
+        to the low. Goes through propose(), so approval and every limit apply. Says why when it can't."""
+        lv = areas.levels(area)
+        try:
+            ok, why = self.tradable(instrument_key)
+            if ok and self.killed:
+                ok, why = False, "the kill switch is on"
+            if not ok:
+                raise ValueError(why)
+            bid = self.broker.symbol(self.mt5_symbol(instrument_key))["bid"]
+            # The levels come from the chart. Check them against MT5's own price: it may have moved on, or differ.
+            if bid > lv["above"] or bid - lv["half"] < lv["stop"] - bid:
+                raise ValueError(f"the MT5 price ({bid:.6g}) is no longer close enough to the peak")
+            return self.propose(instrument_key, "sell", sl=lv["stop"], tp=lv["half"], source="area",
+                                reason=f"Price is back at the peak you marked in \"{name}\". Stop loss {lv['stop']:.6g}, "
+                                       f"target {lv['half']:.6g}. It can go either way: in our test, selling at an old "
+                                       "peak won about half the time and lost a little after costs.")
+        except (BrokerError, ValueError) as e:
+            self.event(f"No trade suggested for \"{name}\": {e}", "warn", push=True)
             return None
 
     def propose(self, instrument_key: str, side: str, *, volume: float | None = None, sl: float | None = None,

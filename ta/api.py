@@ -325,6 +325,12 @@ def live_status():
             "events": lt.db.query("SELECT * FROM live_events ORDER BY id DESC LIMIT 100")}
 
 
+@app.get("/api/live/tradable")
+def live_tradable(key: str):
+    ok, why = L().tradable(key)
+    return {"ok": ok, "why": why}
+
+
 def _live_call(fn, *a, **kw):
     try:
         return fn(*a, **kw)

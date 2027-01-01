@@ -116,6 +116,9 @@
   @media(max-width:1100px){.chart-wrap{grid-template-columns:1fr}}
   #chart{height:560px;cursor:crosshair;touch-action:pan-y}
   #chart.drag{cursor:grabbing}
+  #chart.mark{cursor:col-resize}
+  #area-btn.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  #area-card{border-color:var(--accent)}
   .pick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 14px}
   .pick button{background:var(--panel2);border:2px solid var(--line);color:var(--text);border-radius:12px;padding:12px 8px;font:inherit;font-weight:700;cursor:pointer}
   .pick button:hover{border-color:var(--muted)}
@@ -251,7 +254,8 @@
       <div style="min-width:0">
         <div class="card" style="padding:14px 14px 8px">
           <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">
-            <span class="muted" style="font-size:13px;flex:1"><b>Mouse wheel</b> zooms. <b>Drag</b> to see older candles. Drag the <b>prices on the right</b> up or down to stretch. <b>Click</b> to set a target.</span>
+            <span class="muted" id="ch-hint" style="font-size:13px;flex:1"><b>Mouse wheel</b> zooms. <b>Drag</b> to see older candles. Drag the <b>prices on the right</b> up or down to stretch. <b>Click</b> to set a target.</span>
+      <button class="btn" id="area-btn" aria-pressed="false" style="white-space:nowrap">Watch a peak</button>
       <div class="seg" aria-label="Zoom"><button id="ch-out" title="Show more candles">−</button><button id="ch-in" title="Bigger candles">+</button><button id="ch-now" title="Back to the newest candle">Latest</button></div>
           </div>
           <div class="legend" id="ch-legend"></div>
@@ -261,6 +265,16 @@
         <table id="pr-table"></table>
       </div>
       <div>
+        <div class="card" id="area-card" style="display:none">
+          <h3>Watch this peak</h3>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
+            <div class="field"><label for="ar-high">Peak</label><input id="ar-high" type="number" step="any" min="0" style="width:100%"></div>
+            <div class="field"><label for="ar-low">Low</label><input id="ar-low" type="number" step="any" min="0" style="width:100%"></div></div>
+          <div id="ar-say" aria-live="polite" style="font-size:15px;margin:0 0 12px"></div>
+          <label class="toggle" style="color:var(--text);margin-bottom:4px"><span>Suggest a trade too</span><input type="checkbox" id="ar-trade"></label>
+          <p class="muted" id="ar-trade-say" style="margin:0 0 14px;font-size:14px"></p>
+          <div class="actions" style="margin-top:0"><button class="btn primary" id="ar-go">Add to My strategies</button><button class="btn ghost" id="ar-clear">Cancel</button></div>
+        </div>
         <div class="card" id="pr-card">
           <h3>Place a prediction</h3>
           <p class="muted" style="margin:0;font-size:14px">A guess for practice. No trade is made and no money is used.</p>
@@ -305,8 +319,16 @@
           <div class="field"><label>Name</label><input name="name" placeholder="My RSI idea" required></div>
           <div class="field"><label>Describe your technique in your own words</label>
             <textarea name="description" rows="3" placeholder="e.g. When Bitcoin drops a lot in a day I buy, because it usually bounces back within a few hours."></textarea>
-            <span class="hint">The AI reads this alongside the test results, so say what you are trying to catch.</span></div>
-          <div class="row3">
+            <span class="hint st-rule">The AI reads this alongside the test results, so say what you are trying to catch.</span></div>
+          <div id="st-area" style="display:none">
+            <div class="row3"><div class="field"><label>Peak</label><input name="area_high" type="number" step="any" min="0"></div>
+              <div class="field"><label>Low</label><input name="area_low" type="number" step="any" min="0"></div></div>
+            <p id="st-area-say" style="margin:0 0 14px"></p>
+            <div class="field"><label>Suggest a trade too</label>
+              <label class="toggle" style="justify-content:flex-start;gap:12px"><input type="checkbox" name="trade"> Send me a sell to approve at the peak</label>
+              <span class="hint" id="st-trade-say"></span></div>
+          </div>
+          <div class="row3 st-rule">
             <div class="field"><label data-tip="Buy = you profit if the price goes up. Sell (short) = you profit if it goes down.">Direction</label>
               <select name="side"><option value="long">Buy (expect up)</option><option value="short">Sell (expect down)</option></select></div>
             <div class="field"><label data-tip="How long each candle lasts. Short candles = more, smaller trades. Long candles = fewer, bigger moves.">Candle size</label>
@@ -315,19 +337,20 @@
             <div class="field"><label data-tip="If the trade gains this %, it closes and takes the profit.">Target %</label><input name="target_pct" type="number" step="any" min="0" value="3"></div>
           </div>
           <div class="row3">
-            <div class="field"><label data-tip="If neither stop nor target is hit, the trade closes after this many candles.">Exit after (candles)</label><input name="max_bars" type="number" min="1" value="24"></div>
+            <div class="field st-rule"><label data-tip="If neither stop nor target is hit, the trade closes after this many candles.">Exit after (candles)</label><input name="max_bars" type="number" min="1" value="24"></div>
             <div class="field" style="grid-column:span 3"><label data-tip="When on, Tradebuddy checks this strategy after every scan and tells you (here and on Telegram) when it fires. It never trades by itself.">Watch it live</label>
               <label class="toggle" style="justify-content:flex-start;gap:12px"><input type="checkbox" name="watch"> Tell me when it fires</label></div>
           </div>
-          <div class="field"><label>Enter a trade when ALL of these are true</label>
+          <div class="field st-rule"><label>Enter a trade when ALL of these are true</label>
             <div id="st-conds"></div>
             <div><button class="btn" type="button" id="st-addc">+ Add condition</button></div>
             <span class="hint" id="st-ind-help"></span></div>
-          <div class="field"><label>Markets to test on <span class="muted" style="font-weight:400">(none ticked = all)</span></label><div class="syms" id="st-syms"></div></div>
+          <div class="field st-rule"><label>Markets to test on <span class="muted" style="font-weight:400">(none ticked = all)</span></label><div class="syms" id="st-syms"></div></div>
           <div class="actions">
-            <button class="btn primary" type="button" id="st-test">Test on past prices</button>
+            <button class="btn primary st-rule" type="button" id="st-test">Test on past prices</button>
             <button class="btn" type="button" id="st-save">Save</button>
-            <button class="btn" type="button" id="st-review" data-tip="Saves, tests, then asks the AI coach to judge it in plain words. Uses the free review if the AI is off.">AI review</button>
+            <button class="btn st-rule" type="button" id="st-review" data-tip="Saves, tests, then asks the AI coach to judge it in plain words. Uses the free review if the AI is off.">AI review</button>
+            <button class="btn" type="button" id="st-chart" style="display:none">Show on chart</button>
             <button class="btn danger ghost" type="button" id="st-del" style="margin-left:auto;display:none">Delete</button>
           </div>
           <p class="muted" id="st-rules" style="margin:12px 0 0;font-size:14px"></p>
@@ -741,12 +764,12 @@ function fillKeySelects(){
 
 // ---------------------------------------------------------------- charts
 // view = candles on screen, off = how many of the newest are scrolled off to the right, tall, lift = vertical stretch and shift
-const chart = {key:null, tf:"1h", strat:"", data:null, hover:null, view:90, off:0, tall:1, lift:0};
+const chart = {key:null, tf:"1h", strat:"", data:null, hover:null, view:90, off:0, tall:1, lift:0, areas:[]};
 const TF_SEC = {"5m":300, "15m":900, "1h":3600, "4h":14400, "1d":86400};
 const HZ = {"1h":["1 hour",3600], "4h":["4 hours",14400], "1d":["1 day",86400], "3d":["3 days",259200], "1w":["1 week",604800]};
 const draft = {dir:null, hz:"1d", target:null};
 let preds = {predictions:[], stats:null};
-function setMarket(key){ if(key !== chart.key){ chart.off = 0; chart.tall = 1; chart.lift = 0; draft.dir = draft.target = null; $("#pr-target").value = "" } chart.key = key }
+function setMarket(key){ if(key !== chart.key){ clearArea(); chart.off = 0; chart.tall = 1; chart.lift = 0; draft.dir = draft.target = null; $("#pr-target").value = "" } chart.key = key }
 function openChart(key){ setMarket(key); go("charts") }
 $("#ch-key").onchange = e => { setMarket(e.target.value); loadChart() };
 document.querySelectorAll("#ch-tf button").forEach(b => b.onclick = () => {
@@ -765,8 +788,8 @@ async function loadChart(){
   try{
     const st = await api("/api/strategies");
     const cur = chart.strat;
-    $("#ch-strat").innerHTML = `<option value="">Show my strategy's trades: none</option>` + st.strategies.map(s => `<option value="${s.id}">Trades of: ${esc(s.name)}</option>`).join("");
-    $("#ch-strat").value = cur;
+    $("#ch-strat").innerHTML = `<option value="">Show my strategy's trades: none</option>` + st.strategies.filter(s => !s.area).map(s => `<option value="${s.id}">Trades of: ${esc(s.name)}</option>`).join("");
+    $("#ch-strat").value = cur; chart.areas = st.strategies.filter(s => s.area);
   }catch(e){}
   preds = await api("/api/predictions");
   await loadBars(); renderPreds();
@@ -908,6 +931,7 @@ function drawChart(){
   // overlays
   const path = (arr, col, w=2, top=Y) => { g.beginPath(); let on=false; arr.forEach((v,i) => { if(v==null){on=false;return} on ? g.lineTo(X(i),top(v)) : g.moveTo(X(i),top(v)); on=true });
     g.strokeStyle = col; g.lineWidth = w; g.stroke() };
+  const areaTags = drawAreas(g, {all, cd, n, sec, X, Y, L, pw, pTop, ph, step, muted});
   // candles and averages, kept inside the price area when stretched
   g.save(); g.beginPath(); g.rect(L, pTop, pw, ph); g.clip();
   cd.forEach((k,i) => { const col = k[4]>=k[1] ? up : down; g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 1;
@@ -916,6 +940,7 @@ function drawChart(){
   if(show.bb){ g.setLineDash([4,4]); path(bbU, css("--s4"), 1.5); path(bbL, css("--s4"), 1.5); g.setLineDash([]) }
   if(show.s20) path(s20, css("--s1"));
   if(show.s50) path(s50, css("--s2"));
+  areaTags();
   g.restore();
   // last price tag
   drawMarks(g, {marks, cd, n, off, sec, X, Y, L, pw, pTop, ph, up, down, muted});
@@ -989,6 +1014,69 @@ function zoom(f, x){
   if(x != null) chart.off += (was-chart.view) * (1 - Math.max(0, Math.min(1, (x-G.L)/(G.step*G.n))));
   drawChart();
 }
+// ---------------------------------------------------------------- watch a peak: mark a stretch of chart, saved in My strategies
+// area = the stretch being marked (times in seconds); marking = the next drag on the chart marks instead of scrolling
+let area = null, marking = false, markFrom = null;
+const AREA_STATE = {waiting:"Waiting for price to come back to the peak.", at_peak:"Price reached the peak. Watching for a drop or a break.",
+  broke:"Price broke above the peak. Watching starts again once it falls below halfway."};
+const AREA_EVENT = {peak:["came back to the peak on","muted"], drop:["dropped from the peak on","down"], broke:["broke above the peak on","up"]};
+const areaLevels = a => ({near:a.high-(a.high-a.low)*.1, above:a.high+(a.high-a.low)*.1, half:(a.high+a.low)/2, stop:a.high+(a.high-a.low)*.25});   // same as ta/areas.py
+const areaSteps = a => { const v = areaLevels(a); return `You get a message when price:<ul class="steps" style="margin:4px 0 0"><li>comes back to about <b>${fmtp(a.high)}</b></li><li>then <b class="down">drops</b> below <b>${fmtp(v.half)}</b> (halfway to the low)</li><li>or <b class="up">breaks</b> above <b>${fmtp(v.above)}</b></li></ul>` };
+const areaOk = a => a && a.low > 0 && a.high > a.low && isFinite(a.high);
+// can this market be traded on their MT5 demo? Sets the switch and says what it would do, or why it can't
+async function tradeSwitch(box, say, key, a, on){
+  box.disabled = true; box.checked = false; say.textContent = "Checking MT5…";
+  let r; try{ r = await api(`/api/live/tradable?key=${encodeURIComponent(key)}`) }catch(e){ r = {ok:false, why:errText(e)} }
+  box.disabled = !r.ok && !on; box.checked = on ?? r.ok; box._ok = r; sayTrade(box, say, a) }
+function sayTrade(box, say, a){ const r = box._ok; if(!r) return; const v = areaLevels(a);
+  say.textContent = r.ok ? `At the peak you get a sell to approve on your MT5 demo: stop loss ${fmtp(v.stop)}, target ${fmtp(v.half)}. Nothing happens unless you press Approve.` : `Not possible for this market right now: ${r.why}. You still get the messages.` }
+const HINT = $("#ch-hint").innerHTML;
+function setMarking(on){ marking = on; markFrom = null; $("#area-btn").classList.toggle("on", on); $("#area-btn").setAttribute("aria-pressed", on); $("#chart").classList.toggle("mark", on);
+  $("#ch-hint").innerHTML = on ? `<b style="color:var(--text)">Drag sideways across the peak and the drop you want me to watch for.</b> Esc cancels.` : HINT }
+function clearArea(){ area = null; setMarking(false); $("#area-card").style.display = "none" }
+function sayArea(){
+  const ok = areaOk(area); $("#ar-go").disabled = !ok;
+  if(ok) sayTrade($("#ar-trade"), $("#ar-trade-say"), area);
+  $("#ar-say").innerHTML = ok ? areaSteps(area) + `<p class="muted" style="margin:8px 0 0;font-size:14px">Price turns back at an old peak about as often as chance. Checked after each scan, while Tradebuddy is running.</p>`
+    : "The peak must be higher than the low."; }
+function markTo(x){            // stretch the marked area from where the drag started to here, snapping to whole candles
+  const G = chart.geo, all = chart.data.candles, at = Math.max(G.from, Math.min(G.from+G.n-1, G.from + Math.floor((x-G.L)/G.step)));
+  if(markFrom == null) markFrom = all[at][0];
+  const t = all[at][0], a = Math.min(markFrom, t), b = Math.max(markFrom, t), ks = all.filter(k => k[0] >= a && k[0] <= b);
+  area = {from:a, to:b, high:Math.max(...ks.map(k => k[2])), low:Math.min(...ks.map(k => k[3])), count:ks.length};
+}
+function markDone(){
+  if(!area || area.count < 3){ area = null; markFrom = null; toast("Drag across at least 3 candles."); drawChart(); return }
+  setMarking(false); $("#ar-high").value = area.high = +area.high.toPrecision(6); $("#ar-low").value = area.low = +area.low.toPrecision(6);
+  $("#area-card").style.display = ""; $("#ar-trade")._ok = null; sayArea(); tradeSwitch($("#ar-trade"), $("#ar-trade-say"), chart.key, area); drawChart(); $("#area-card").scrollIntoView({block:"nearest"});
+}
+$("#area-btn").onclick = () => { const on = !marking; clearArea(); setMarking(on); drawChart() };
+$("#ar-clear").onclick = () => { clearArea(); drawChart() };
+["high","low"].forEach(k => $("#ar-"+k).oninput = e => { area[k] = +e.target.value; sayArea(); drawChart() });
+$("#ar-go").onclick = e => busy(e.target, async () => {
+  const {from, to, high, low} = area;
+  await post("/api/strategies", {name:`${labelOf(chart.key)} peak at ${fmtp(high)}`, symbols:[chart.key], timeframe:chart.tf, watch:true, trade:$("#ar-trade").checked, area:{from, to, high, low}});
+  clearArea(); toast("Added to My strategies. I'm watching this peak now."); await loadChart() });
+function drawAreas(g, {all, cd, n, sec, X, Y, L, pw, pTop, ph, step, muted}){
+  const first = cd[0][0], last = cd[n-1][0];
+  const tags = [], xOf = ts => { let i = 0; while(i < n-1 && cd[i+1][0] <= ts) i++; return X(i) };
+  g.save(); g.beginPath(); g.rect(L, pTop, pw, ph); g.clip(); g.textBaseline = "middle"; g.textAlign = "left";
+  chart.areas.filter(s => s.symbols[0]===chart.key).map(s => ({...s.area, watch:s.watch})).concat(area ? {...area, draft:true} : []).forEach(a => {
+    if(!areaOk(a)) return;
+    const col = a.draft || a.watch ? css("--accent") : muted, v = areaLevels(a), seen = a.to+sec > first && a.from <= last;
+    if(seen){ const x1 = a.from < first ? L : xOf(a.from)-step/2, x2 = a.to > last ? L+pw : xOf(a.to)+step/2;
+      g.globalAlpha = a.draft ? .2 : .1; g.fillStyle = col; g.fillRect(x1, Y(a.high), x2-x1, Y(a.low)-Y(a.high)) }
+    if(a.from > last) return;
+    const x0 = a.from < first ? L : xOf(a.from);                        // from the area onwards: peak zone and halfway line
+    g.globalAlpha = .14; g.fillStyle = col; g.fillRect(x0, Y(v.above), L+pw-x0, Y(v.near)-Y(v.above)); g.globalAlpha = 1;
+    g.strokeStyle = col; g.lineWidth = 1.5; g.setLineDash([]); g.beginPath(); g.moveTo(x0, Y(a.high)); g.lineTo(L+pw, Y(a.high)); g.stroke();
+    g.setLineDash([3,5]); g.beginPath(); g.moveTo(x0, Y(v.half)); g.lineTo(L+pw, Y(v.half)); g.stroke(); g.setLineDash([]);
+    const tag = (txt, y) => tags.push(() => { const w = g.measureText(txt).width+12; g.textBaseline = "middle"; g.textAlign = "left"; g.fillStyle = col; g.beginPath(); g.roundRect(L+4, y-10, w, 20, 6); g.fill(); g.fillStyle = "#fff"; g.fillText(txt, L+10, y) });
+    tag(`${a.draft ? "Peak" : a.watch ? "Watching peak" : "Peak (watch off)"} ${fmtp(a.high)}`, Y(a.high)); tag(`Drop ${fmtp(v.half)}`, Y(v.half));
+  });
+  g.restore();
+  return () => tags.forEach(f => f());      // labels go on top of the candles
+}
 function latest(){ chart.off = 0; chart.view = 90; chart.tall = 1; chart.lift = 0; drawChart() }
 $("#ch-in").onclick = () => zoom(1/1.4); $("#ch-out").onclick = () => zoom(1.4); $("#ch-now").onclick = latest;
 $("#chart").addEventListener("wheel", e => { if(!chart.geo) return; e.preventDefault(); chart.hover = null;
@@ -997,6 +1085,7 @@ $("#chart").addEventListener("wheel", e => { if(!chart.geo) return; e.preventDef
   else zoom(Math.exp(Math.max(-150, Math.min(150, dy))*0.002), atPointer(e)[0]) }, {passive:false});
 document.addEventListener("keydown", e => {
   if(current !== "charts" || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if(e.key==="Escape" && (marking || area)){ clearArea(); drawChart(); return }
   const move = {ArrowLeft:.1, ArrowRight:-.1, PageUp:.9, PageDown:-.9}[e.key];
   if(move){ chart.off += Math.sign(move)*Math.max(1, Math.abs(move)*chart.view); drawChart() }
   else if(e.key==="+" || e.key==="=") zoom(1/1.4); else if(e.key==="-") zoom(1.4);
@@ -1007,8 +1096,10 @@ let grab = null;
 const atPointer = e => { const r = $("#chart").getBoundingClientRect(); return [e.clientX-r.left, e.clientY-r.top] };
 const onPrices = e => !!chart.geo && atPointer(e)[0] > chart.geo.L + chart.geo.pw;
 $("#chart").addEventListener("pointerdown", e => { if(e.button || !chart.geo || !chart.data?.candles.length) return;
+  if(marking && !onPrices(e)){ $("#chart").setPointerCapture(e.pointerId); grab = {mark:true}; markFrom = null; chart.hover = null; markTo(atPointer(e)[0]); drawChart(); return }
   grab = {x:e.clientX, y:e.clientY, off:chart.off, tall:chart.tall, lift:chart.lift, moved:false, axis:onPrices(e)}; $("#chart").setPointerCapture(e.pointerId) });
 $("#chart").addEventListener("pointermove", e => { const G = chart.geo; if(!G || !chart.data?.candles.length) return;
+  if(grab?.mark){ markTo(atPointer(e)[0]); drawChart(); return }
   const dy = grab ? e.clientY-grab.y : 0;
   if(grab?.axis){ grab.moved = true; chart.hover = null; chart.tall = Math.max(.3, Math.min(12, grab.tall*Math.exp(-dy/150))); chart.lift = grab.lift*chart.tall/grab.tall }
   else if(grab && (grab.moved || Math.abs(e.clientX-grab.x) > 5 || Math.abs(dy) > 5)){ grab.moved = true; $("#chart").classList.add("drag"); chart.hover = null;
@@ -1019,16 +1110,17 @@ $("#chart").addEventListener("pointermove", e => { const G = chart.geo; if(!G ||
   $("#chart").style.cursor = ""; drawChart() });
 $("#chart").addEventListener("dblclick", e => { if(onPrices(e)){ chart.tall = 1; chart.lift = 0; drawChart() } });
 $("#chart").addEventListener("pointerup", e => { const g = grab; grab = null; $("#chart").classList.remove("drag");
+  if(g?.mark){ if(marking) markDone(); return }
   if(!g || g.moved || g.axis) return;
   const v = chart.geo.priceAt(atPointer(e)[1]), p = lastPrice(); if(v == null || p == null) return;
   const tidy = +v.toFixed(Math.abs(p) < 10 ? 5 : Math.abs(p) < 1000 ? 2 : 0);
   $("#pr-target").value = tidy; setTarget(tidy) });
-$("#chart").addEventListener("pointercancel", () => { grab = null; $("#chart").classList.remove("drag") });
+$("#chart").addEventListener("pointercancel", () => { if(grab?.mark) area = markFrom = null; grab = null; $("#chart").classList.remove("drag") });
 $("#chart").addEventListener("pointerleave", () => { chart.hover = null; if(!grab) drawChart() });
 window.addEventListener("resize", () => { if(current==="charts") drawChart() });
 
 // ---------------------------------------------------------------- strategies
-let SM = null, editing = null;
+let SM = null, editing = null, editArea = null;        // editArea = the marked area being edited, if it is one
 function operandUI(op, side){
   const wrap = document.createElement("span"); wrap.className = "operand"; wrap.style.cssText = "display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap";
   const sel = document.createElement("select"); sel.className = "ind";
@@ -1063,6 +1155,8 @@ function readOperand(w){
 }
 function readForm(){
   const f = $("#st-form"), fd = new FormData(f);
+  if(editArea) return {...editArea, name: fd.get("name"), description: fd.get("description"), watch: f.watch.checked, trade: f.trade.checked,
+    area: {...editArea.area, high: +fd.get("area_high"), low: +fd.get("area_low")}};
   return {name: fd.get("name"), description: fd.get("description"), side: fd.get("side"), timeframe: fd.get("timeframe"),
     stop_pct: +fd.get("stop_pct") || 0, target_pct: +fd.get("target_pct") || 0, max_bars: +fd.get("max_bars") || 24, watch: f.watch.checked,
     symbols: [...document.querySelectorAll("#st-syms input:checked")].map(i => i.value),
@@ -1070,9 +1164,15 @@ function readForm(){
 }
 function fillForm(s, id){
   editing = id || null; const f = $("#st-form");
+  editArea = s.area ? {symbols:s.symbols, timeframe:s.timeframe, area:s.area} : null;
+  document.querySelectorAll(".st-rule").forEach(e => e.style.display = editArea ? "none" : "");
+  $("#st-area").style.display = $("#st-chart").style.display = editArea ? "" : "none";
+  if(editArea){ f.area_high.value = s.area.high; f.area_low.value = s.area.low;
+    $("#st-area-say").innerHTML = `<b>${esc(labelOf(s.symbols[0]))}:</b> ${s.watch ? AREA_STATE[s.area_state || "waiting"] : "Not being watched. Turn on Watch it live below."}`;
+    tradeSwitch(f.trade, $("#st-trade-say"), s.symbols[0], s.area, !!s.trade) }
   f.name.value = s.name || ""; f.description.value = s.description || ""; f.side.value = s.side || "long"; f.timeframe.value = s.timeframe || "1h";
   f.stop_pct.value = s.stop_pct ?? ""; f.target_pct.value = s.target_pct ?? ""; f.max_bars.value = s.max_bars || 24; f.watch.checked = !!s.watch;
-  $("#st-conds").innerHTML = ""; (s.conditions || [{}]).forEach(condRow);
+  $("#st-conds").innerHTML = ""; (s.conditions?.length ? s.conditions : [{}]).forEach(condRow);
   document.querySelectorAll("#st-syms input").forEach(i => i.checked = (s.symbols||[]).includes(i.value));
   $("#st-del").style.display = editing ? "" : "none"; $("#st-rules").textContent = s.rules_text || "";
   $("#st-result").innerHTML = s.last_review ? reviewCard(s.last_review, s.last_review_at) : "";
@@ -1081,7 +1181,7 @@ function fillForm(s, id){
 async function loadStrategies(){
   SM = await api("/api/strategies");
   if(!watchRows.length) watchRows = await api("/api/watchlist");
-  $("#st-mine").innerHTML = SM.strategies.map(s => `<button data-id="${s.id}" class="${s.id===editing?"on":""}">${esc(s.name)}${s.watch?" 👁":""}<small>${esc(s.side==="long"?"Buy":"Sell")} · ${esc(s.timeframe)} · ${s.conditions.length} rule${s.conditions.length>1?"s":""}</small></button>`).join("") || `<p class="muted" style="font-size:14px">None yet.</p>`;
+  $("#st-mine").innerHTML = SM.strategies.map(s => `<button data-id="${s.id}" class="${s.id===editing?"on":""}">${esc(s.name)}${s.watch?" 👁":""}<small>${s.area ? `Peak marked on ${esc(labelOf(s.symbols[0]))}` : `${esc(s.side==="long"?"Buy":"Sell")} · ${esc(s.timeframe)} · ${s.conditions.length} rule${s.conditions.length>1?"s":""}`}</small></button>`).join("") || `<p class="muted" style="font-size:14px">None yet.</p>`;
   $("#st-tpl").innerHTML = SM.templates.map((t,i) => `<button data-tpl="${i}">${esc(t.name)}<small>${esc(t.description)}</small></button>`).join("");
   $("#st-mine").querySelectorAll("button[data-id]").forEach(b => b.onclick = () => fillForm(SM.strategies.find(s => s.id === +b.dataset.id), +b.dataset.id));
   $("#st-tpl").querySelectorAll("button").forEach(b => b.onclick = () => { fillForm(SM.templates[+b.dataset.tpl]); toast("Example loaded. Change anything, then press Test.") });
@@ -1089,11 +1189,12 @@ async function loadStrategies(){
   const was = [...document.querySelectorAll("#st-syms input:checked")].map(i => i.value);
   $("#st-syms").innerHTML = syms.map(r => `<label><input type="checkbox" value="${esc(r.key)}" ${was.includes(r.key)?"checked":""}>${esc(r.label)}</label>`).join("");
   if(!$("#st-conds").children.length) fillForm(SM.templates[0]);
-  $("#st-signals").innerHTML = SM.signals.length ? SM.signals.slice(0,8).map(g => `<div style="padding:6px 0;border-top:1px solid var(--line)"><b style="color:var(--text)">${esc(g.strategy||"?")}</b> fired on ${esc(g.instrument_key)} at ${fmtp(g.price)} <span class="${g.side==="long"?"up":"down"}">${g.side==="long"?"buy":"sell"}</span><br><small>${t(g.created_at)}</small></div>`).join("")
+  $("#st-signals").innerHTML = SM.signals.length ? SM.signals.slice(0,8).map(g => AREA_EVENT[g.side] ? `<div style="padding:6px 0;border-top:1px solid var(--line)"><b style="color:var(--text)">${esc(g.strategy||"?")}</b>: price <span class="${AREA_EVENT[g.side][1]}">${AREA_EVENT[g.side][0]}</span> ${esc(labelOf(g.instrument_key))} at ${fmtp(g.price)}<br><small>${t(g.created_at)}</small></div>` : `<div style="padding:6px 0;border-top:1px solid var(--line)"><b style="color:var(--text)">${esc(g.strategy||"?")}</b> fired on ${esc(g.instrument_key)} at ${fmtp(g.price)} <span class="${g.side==="long"?"up":"down"}">${g.side==="long"?"buy":"sell"}</span><br><small>${t(g.created_at)}</small></div>`).join("")
     : "Turn on \"Watch it live\" on a strategy to get told when it fires.";
   aiState();
 }
 $("#st-new").onclick = () => fillForm({name:"", side:"long", timeframe:"1h", stop_pct:2, target_pct:3, max_bars:24, conditions:[{}]});
+$("#st-chart").onclick = () => openChart(editArea.symbols[0]);
 $("#st-addc").onclick = () => condRow({left:{ind:"price"}, op:">", right:{ind:"sma", n:50}});
 
 function statTile(label, val, help){ return `<div class="stat"><span>${label}</span><b>${val}</b><small class="bonly">${help}</small></div>` }
@@ -1137,10 +1238,10 @@ const errText = e => { try{ return JSON.parse(e.message).detail || e.message } c
 async function saveStrat(){ const body = readForm(); const r = editing ? await api(`/api/strategies/${editing}`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)}) : await post("/api/strategies", body);
   editing = r.id; await loadStrategies(); $("#st-del").style.display = ""; return r.id }
 $("#st-test").onclick = e => busy(e.target, async () => { const res = await post("/api/strategies/test", readForm()); $("#st-rules").textContent = res.rules_text; $("#st-result").innerHTML = renderTest(res); drawEqFromTrades(res) });
-$("#st-save").onclick = e => busy(e.target, async () => { await saveStrat(); toast("Saved") });
+$("#st-save").onclick = e => busy(e.target, async () => { await saveStrat(); if(editArea) fillForm(SM.strategies.find(s => s.id===editing), editing); toast("Saved") });
 $("#st-review").onclick = e => busy(e.target, async () => { const id = await saveStrat(); toast("Testing and reviewing… up to a minute with AI on.");
   const r = await post(`/api/strategies/${id}/review`, {}); $("#st-result").innerHTML = reviewCard(r.review, r.at, r.by) + renderTest(r.test); drawEqFromTrades(r.test) });
-$("#st-del").onclick = async () => { if(!editing || !confirm("Delete this strategy?")) return; await api(`/api/strategies/${editing}`, {method:"DELETE"}); editing = null; $("#st-conds").innerHTML = ""; $("#st-result").innerHTML = ""; loadStrategies() };
+$("#st-del").onclick = async () => { if(!editing || !confirm("Delete this strategy?")) return; await api(`/api/strategies/${editing}`, {method:"DELETE"}); fillForm(SM.templates[0]); $("#st-result").innerHTML = ""; loadStrategies() };
 
 // ---------------------------------------------------------------- assistant
 let chat = JSON.parse(localStorage.getItem("tb-chat") || "[]");
