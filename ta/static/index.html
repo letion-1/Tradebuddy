@@ -117,6 +117,21 @@
   #chart{height:560px;cursor:crosshair;touch-action:pan-y}
   #chart.drag{cursor:grabbing}
   #chart.mark{cursor:col-resize}
+  #area-btn.on{border-color:var(--accent)}
+  /* fullscreen: only the chart, its controls and, when asked for, the side panel */
+  body:not(.chart-full) .fonly{display:none}
+  body.chart-full{overflow:hidden}
+  body.chart-full :is(aside,header,#charts>.learn,#ch-mine){display:none}
+  body.chart-full main{max-width:none;padding:10px 12px;height:100vh}
+  body.chart-full #charts{display:flex;flex-direction:column;height:100%}
+  body.chart-full #charts>.bar{margin-bottom:10px}
+  body.chart-full .chart-wrap{flex:1;min-height:0;grid-template:minmax(0,1fr)/minmax(0,1fr) 330px;gap:12px}
+  body.chart-full:not(.chart-side) .chart-wrap{grid-template-columns:minmax(0,1fr)}
+  body.chart-full:not(.chart-side) #ch-side{display:none}
+  body.chart-full #ch-side{overflow-y:auto}
+  body.chart-full #ch-main,body.chart-full #ch-main>.card{display:flex;flex-direction:column;height:100%;margin:0}
+  body.chart-full #chart{flex:1;height:0;min-height:0}
+  body.chart-full #ch-legend{flex-wrap:nowrap;overflow:hidden;white-space:nowrap}
   #area-btn.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
   #area-card{border-color:var(--accent)}
   .pick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 14px}
@@ -251,20 +266,24 @@
       <select id="ch-strat" style="max-width:200px"><option value="">Show my strategy's trades: none</option></select>
     </div>
     <div class="chart-wrap">
-      <div style="min-width:0">
+      <div id="ch-main" style="min-width:0">
         <div class="card" style="padding:14px 14px 8px">
           <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">
             <span class="muted" id="ch-hint" style="font-size:13px;flex:1"><b>Mouse wheel</b> zooms. <b>Drag</b> to see older candles. Drag the <b>prices on the right</b> up or down to stretch. <b>Click</b> to set a target.</span>
       <button class="btn" id="area-btn" aria-pressed="false" style="white-space:nowrap">Watch a peak</button>
       <div class="seg" aria-label="Zoom"><button id="ch-out" title="Show more candles">−</button><button id="ch-in" title="Bigger candles">+</button><button id="ch-now" title="Back to the newest candle">Latest</button></div>
+      <button class="btn fonly" id="side-btn" aria-pressed="false" title="Predictions, patterns and what the chart says" style="white-space:nowrap">Show panel</button>
+      <button class="btn" id="full-btn" title="Fullscreen (F)" style="white-space:nowrap">⛶ Fullscreen</button>
           </div>
           <div class="legend" id="ch-legend"></div>
           <canvas id="chart"></canvas>
         </div>
+        <div id="ch-mine">
         <h2>My predictions <span class="muted" style="font-size:14px;font-weight:400" id="pr-score"></span></h2>
         <table id="pr-table"></table>
+        </div>
       </div>
-      <div>
+      <div id="ch-side">
         <div class="card" id="area-card" style="display:none">
           <h3>Watch this peak</h3>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
@@ -678,6 +697,7 @@ const TITLES = {home:"Home", charts:"Charts & predictions", strategies:"My strat
   alerts:"Alerts", watch:"Watchlist", stats:"Signal results", paper:"Paper portfolio", live:"Live trading (MT5 demo)",
   traders:"Traders", status:"Status"};
 function go(tab){
+  if(tab !== "charts") setFull(false);
   document.querySelectorAll("#nav button").forEach(x => x.classList.toggle("on", x.dataset.t===tab));
   document.querySelectorAll("main > section").forEach(s => s.classList.toggle("on", s.id===tab));
   $("#page-title").textContent = TITLES[tab] || tab;
@@ -1048,7 +1068,7 @@ function markTo(x){            // stretch the marked area from where the drag st
 function markDone(){
   if(!area || area.count < 3){ area = null; markFrom = null; toast("Drag across at least 3 candles."); drawChart(); return }
   setMarking(false); $("#ar-high").value = area.high = +area.high.toPrecision(6); $("#ar-low").value = area.low = +area.low.toPrecision(6);
-  $("#area-card").style.display = ""; $("#ar-trade")._ok = null; sayArea(); tradeSwitch($("#ar-trade"), $("#ar-trade-say"), chart.key, area); drawChart(); $("#area-card").scrollIntoView({block:"nearest"});
+  $("#area-card").style.display = ""; showSide(true); $("#ar-trade")._ok = null; sayArea(); tradeSwitch($("#ar-trade"), $("#ar-trade-say"), chart.key, area); drawChart(); $("#area-card").scrollIntoView({block:"nearest"});
 }
 $("#area-btn").onclick = () => { const on = !marking; clearArea(); setMarking(on); drawChart() };
 $("#ar-clear").onclick = () => { clearArea(); drawChart() };
@@ -1089,6 +1109,7 @@ document.addEventListener("keydown", e => {
   const move = {ArrowLeft:.1, ArrowRight:-.1, PageUp:.9, PageDown:-.9}[e.key];
   if(move){ chart.off += Math.sign(move)*Math.max(1, Math.abs(move)*chart.view); drawChart() }
   else if(e.key==="+" || e.key==="=") zoom(1/1.4); else if(e.key==="-") zoom(1.4);
+  else if(e.key==="f" || e.key==="F") setFull(!isFull()); else if(e.key==="Escape" && isFull()) setFull(false);
   else if(e.key==="End") latest(); else if(e.key==="Home"){ chart.off = Infinity; drawChart() } else return;
   e.preventDefault() });
 // hover reads a candle, dragging scrolls back in time, a click sets the target price
@@ -1114,10 +1135,29 @@ $("#chart").addEventListener("pointerup", e => { const g = grab; grab = null; $(
   if(!g || g.moved || g.axis) return;
   const v = chart.geo.priceAt(atPointer(e)[1]), p = lastPrice(); if(v == null || p == null) return;
   const tidy = +v.toFixed(Math.abs(p) < 10 ? 5 : Math.abs(p) < 1000 ? 2 : 0);
-  $("#pr-target").value = tidy; setTarget(tidy) });
+  $("#pr-target").value = tidy; showSide(true); setTarget(tidy) });
 $("#chart").addEventListener("pointercancel", () => { if(grab?.mark) area = markFrom = null; grab = null; $("#chart").classList.remove("drag") });
 $("#chart").addEventListener("pointerleave", () => { chart.hover = null; if(!grab) drawChart() });
-window.addEventListener("resize", () => { if(current==="charts") drawChart() });
+new ResizeObserver(() => { if(current==="charts") drawChart() }).observe($("#chart"));
+
+// ---------------------------------------------------------------- fullscreen chart
+// The whole page goes fullscreen, not just the canvas, so messages and the side panel still show.
+// If the browser refuses, the chart still fills the window.
+const isFull = () => document.body.classList.contains("chart-full");
+function showSide(on){ document.body.classList.toggle("chart-side", on); $("#side-btn").textContent = on ? "Hide panel" : "Show panel"; $("#side-btn").setAttribute("aria-pressed", on) }
+function setFull(on){
+  if(on === isFull()) return;
+  document.body.classList.toggle("chart-full", on);
+  $("#full-btn").textContent = on ? "✕ Exit fullscreen" : "⛶ Fullscreen";
+  if(on){ showSide(!!area && !marking); document.documentElement.requestFullscreen?.().catch(() => {}) }
+  else if(document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+$("#full-btn").onclick = e => { setFull(!isFull()); e.target.blur() };
+$("#side-btn").onclick = () => showSide(!document.body.classList.contains("chart-side"));
+document.addEventListener("fullscreenchange", () => {      // Esc is handled by the browser here, so catch up with it
+  if(document.fullscreenElement || !isFull()) return;
+  if(marking){ clearArea(); drawChart() }
+  setFull(false) });
 
 // ---------------------------------------------------------------- strategies
 let SM = null, editing = null, editArea = null;        // editArea = the marked area being edited, if it is one
