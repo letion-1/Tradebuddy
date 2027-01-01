@@ -120,7 +120,7 @@ def market_snapshot(scanner) -> list[str]:
         if px is None:
             continue
         ch = _change_24h(scanner.bars.get(inst.key))
-        lines.append(f"{inst.market} {inst.symbol}: {px:.6g}" + (f" ({ch:+.1f}% 24h)" if ch is not None else ""))
+        lines.append(f"{inst.market} {inst.title}: {px:.6g}" + (f" ({ch:+.1f}% 24h)" if ch is not None else ""))
     return lines
 
 

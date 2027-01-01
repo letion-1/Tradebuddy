@@ -173,7 +173,7 @@ def watchlist():
         p = s.db.one("SELECT price, ts FROM prices WHERE instrument_key=?", (i.key,))
         last = s.db.one("SELECT score, headline, detected_at FROM alerts WHERE instrument_key=?"
                         " ORDER BY detected_at DESC LIMIT 1", (i.key,))
-        out.append({"key": i.key, "market": i.market, "symbol": i.symbol, "label": i.label, "source": src, "source_detail": detail,
+        out.append({"key": i.key, "market": i.market, "symbol": i.symbol, "label": i.title, "source": src, "source_detail": detail,
                     "price": p and p["price"], "price_ts": p and p["ts"], "last_alert": last,
                     "error": s.errors.get(i.key), **_spark(s.bars.get(i.key))})
     return out
