@@ -4,13 +4,14 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
-from . import notify, paper, strategies, traders
+from . import notify, paper, predictions, strategies, traders
 from .config import Settings, load_settings
 from .db import DB
 from .detect.bars import bar_triggers, price_stats, time_of_day_rvol
@@ -31,6 +32,7 @@ class Scanner:
         self.last_run: str | None = None
         self.running = False
         self._lock = threading.Lock()
+        self._refreshed: dict[str, float] = {}   # instrument key -> when refresh() last ran
         self.live = None   # LiveTrader, attached by the API process when MT5 trading is configured
 
     # ------------------------------------------------------------ price helpers
@@ -46,6 +48,30 @@ class Scanner:
         if df is None:
             return None
         return df[df.index >= pd.Timestamp(iso)]["close"].tolist()
+
+    def refresh(self, key: str, max_age_s: int = 60) -> bool:
+        """Top up one market's bars between scans, so the open chart and new predictions use a current price.
+        Returns True when new prices came in. Any failure keeps the bars from the last scan."""
+        inst = next((i for i in self.s.instruments if i.key == key), None)
+        old = self.bars.get(key)
+        if inst is None or old is None or old.empty or self.s.demo:    # demo prices are made up anew on each call
+            return False
+        if time.monotonic() - self._refreshed.get(key, float("-inf")) < max_age_s:
+            return False
+        self._refreshed[key] = time.monotonic()
+        try:
+            new = get_source(inst.source).bars(inst, 5, 3)
+        except Exception as e:  # noqa: BLE001
+            log.info("refresh %s failed: %s", key, e)
+            return False
+        if new.empty or new.attrs.get("volume_note") != old.attrs.get("volume_note"):
+            return False                          # another feed answered; don't mix two feeds in one chart
+        new.index = new.index.tz_convert(old.index.tz)
+        df = pd.concat([old[old.index < new.index[0]], new])
+        df.attrs.update(old.attrs)
+        self.bars[key] = df
+        self.db.set_price(key, float(df["close"].iloc[-1]), datetime.now(timezone.utc).isoformat())
+        return True
 
     # ------------------------------------------------------------ per instrument
     def _scan_one(self, inst: Instrument) -> Alert | None:
@@ -154,6 +180,10 @@ class Scanner:
             strategies.check_watched(self, notify.telegram)
         except Exception as e:  # noqa: BLE001
             log.warning("strategy watch failed: %s", e)
+        try:
+            predictions.score(self.db, self.bars, notify.telegram)
+        except Exception as e:  # noqa: BLE001
+            log.warning("scoring predictions failed: %s", e)
         self.last_run = datetime.now(timezone.utc).isoformat()
         log.info("scan done: %d alerts, %d errors", len(alerts), len(self.errors))
         return alerts

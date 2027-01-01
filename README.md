@@ -106,7 +106,8 @@ Thresholds are picked on the first 70% of history and judged only on the last 30
 Home shows every market as a card with its price, 24h move and a small line of the last day; tap one for its chart.
 Beginner help (on by default, toggle at the bottom left) adds plain-words explanations on every page; there is also a light theme.
 
-- **Charts**: candles on 5m to 1d, SMA 20/50, Bollinger bands, volume and RSI, scanner alerts as dots, and the trades of any saved strategy. The "What the chart says" panel explains trend, RSI, typical move and range in plain words.
+- **Charts & predictions**: candles on 5m to 1d (MetaTrader-style: mouse wheel or + and − to zoom, drag or arrow keys to scroll back, drag the price scale to stretch), SMA 20/50, Bollinger bands, volume and RSI, scanner alerts as dots, and the trades of any saved strategy. The "What the chart says" panel explains trend, RSI, typical move and range in plain words. The open chart tops up its prices about once a minute.
+  - **Place a prediction**: up or down, by a set time (1 hour to 1 week), with an optional target price you set by clicking the chart. It is a guess for practice and never places a trade. After each scan, finished ones are scored from the 5-minute bars, shown on the chart and in "My predictions", and sent to Telegram if it is set up. Without a target, the price at the end time decides; with a target, it is right as soon as the price touches it in time. If the market is closed at the end time, the first price after it reopens counts. You can cancel one in its first 10 minutes only, so the score stays honest.
 - **My strategies**: write a technique as rules (all must be true), e.g. "RSI(14) crosses above 30 AND price above SMA(100)", with stop %, target % and a time exit. "Test on past prices" replays the ~3 weeks of bars the scanner holds, entering at the next candle's open, stop first if a candle hits both, costs from watchlist.yaml taken off. "AI review" asks the AI to judge it for a beginner (free rule-based review without a key). "Watch it live" checks it after every scan and sends a Telegram heads-up when it fires. It never places orders.
 - **Assistant**: a chat coach. With `ANTHROPIC_API_KEY` it answers with Claude using your prices, alerts, news and strategies (same model, `ANALYST_MONTHLY_CAP_USD` cap and spend record as the Telegram analyst). Without a key it still explains trading words, reads the chart of any symbol you name, and gives the free market summary.
 - **Learn**: a first-timer's path and a glossary.
@@ -197,6 +198,7 @@ ta/notify.py    Telegram, email, WhatsApp
 ta/scanner.py   one scan cycle
 ta/api.py       FastAPI + scheduler + dashboard
 ta/strategies.py  your own rule-based strategies: indicators, backtest, AI review, live watch
+ta/predictions.py your own up/down guesses from the Charts page, and their scores
 ta/assistant.py   dashboard chat coach and plain-words chart read
 ta/backtest.py  out-of-sample replay
 ta/live/        MetaTrader 5: broker wrapper, hard limits, proposals and kill switch

@@ -114,7 +114,17 @@
   /* ---------- charts */
   .chart-wrap{display:grid;grid-template-columns:1fr 330px;gap:16px}
   @media(max-width:1100px){.chart-wrap{grid-template-columns:1fr}}
-  #chart{height:560px;cursor:crosshair}
+  #chart{height:560px;cursor:crosshair;touch-action:pan-y}
+  #chart.drag{cursor:grabbing}
+  .pick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 14px}
+  .pick button{background:var(--panel2);border:2px solid var(--line);color:var(--text);border-radius:12px;padding:12px 8px;font:inherit;font-weight:700;cursor:pointer}
+  .pick button:hover{border-color:var(--muted)}
+  .pick button[data-d="up"].on{border-color:var(--up);background:color-mix(in srgb,var(--up) 22%,var(--panel))}
+  .pick button[data-d="down"].on{border-color:var(--down);background:color-mix(in srgb,var(--down) 22%,var(--panel))}
+  #pr-when{display:flex}#pr-when button{flex:1;padding:9px 2px;white-space:nowrap}
+  #pr-say{font-size:15px;margin:0 0 12px;min-height:3em}
+  #pr-table td small{display:block;color:var(--muted);font-size:13px}
+  #pr-table tr[data-key]{cursor:pointer}#pr-table tr[data-key]:hover td{background:var(--panel2)}
   .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin:0 0 8px}
   .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
   .ovl{display:flex;gap:6px;flex-wrap:wrap}
@@ -170,7 +180,7 @@
   <div class="brand"><div class="logo">T</div>Tradebuddy</div>
   <nav id="nav">
     <button data-t="home" class="on"><span class="ic">⌂</span>Home</button>
-    <button data-t="charts"><span class="ic">📈</span>Charts</button>
+    <button data-t="charts"><span class="ic">📈</span>Charts &amp; predictions</button>
     <button data-t="strategies"><span class="ic">🧪</span>My strategies</button>
     <button data-t="assistant"><span class="ic">💬</span>Assistant</button>
     <button data-t="learn"><span class="ic">🎓</span>Learn</button>
@@ -201,7 +211,7 @@
         <h3>Welcome. Here is how to use Tradebuddy</h3>
         <p class="muted" style="margin:0">Everything runs on practice money. Nothing is ever traded without you tapping Approve.</p>
         <ol class="steps">
-          <li><b>Look</b>: tap any market below to open its chart. The panel next to it explains what the chart says in plain words.</li>
+          <li><b>Look and predict</b>: tap any market below to open its <a href="#" data-go="charts">candlestick chart</a>, then say if you think it will go up or down. Tradebuddy keeps your score.</li>
           <li><b>Learn</b>: ask the <a href="#" data-go="assistant">assistant</a> anything, like "what is a stop loss?" or "how does gold look?".</li>
           <li><b>Test your ideas</b>: in <a href="#" data-go="strategies">My strategies</a>, write your technique as simple rules and see how it would have done on recent prices.</li>
           <li><b>Practise</b>: try trades in the <a href="#" data-go="paper">Paper portfolio</a> for a few weeks before the <a href="#" data-go="live">MT5 demo</a>.</li>
@@ -235,14 +245,34 @@
         <label data-tip="Average of the last 50 candles. Price above it = longer uptrend."><input type="checkbox" id="ov-sma50" checked>SMA 50</label>
         <label data-tip="Bands 2 standard deviations around the 20 average. Price outside them is stretched."><input type="checkbox" id="ov-bb">Bollinger</label>
       </div>
-      <select id="ch-strat"><option value="">Show my strategy's trades: none</option></select>
+      <select id="ch-strat" style="max-width:200px"><option value="">Show my strategy's trades: none</option></select>
     </div>
     <div class="chart-wrap">
-      <div class="card" style="padding:14px 14px 8px">
-        <div class="legend" id="ch-legend"></div>
-        <canvas id="chart"></canvas>
+      <div style="min-width:0">
+        <div class="card" style="padding:14px 14px 8px">
+          <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">
+            <span class="muted" style="font-size:13px;flex:1"><b>Mouse wheel</b> zooms. <b>Drag</b> to see older candles. Drag the <b>prices on the right</b> up or down to stretch. <b>Click</b> to set a target.</span>
+      <div class="seg" aria-label="Zoom"><button id="ch-out" title="Show more candles">−</button><button id="ch-in" title="Bigger candles">+</button><button id="ch-now" title="Back to the newest candle">Latest</button></div>
+          </div>
+          <div class="legend" id="ch-legend"></div>
+          <canvas id="chart"></canvas>
+        </div>
+        <h2>My predictions <span class="muted" style="font-size:14px;font-weight:400" id="pr-score"></span></h2>
+        <table id="pr-table"></table>
       </div>
       <div>
+        <div class="card" id="pr-card">
+          <h3>Place a prediction</h3>
+          <p class="muted" style="margin:0;font-size:14px">A guess for practice. No trade is made and no money is used.</p>
+          <div class="pick" id="pr-dir"><button data-d="up">▲ Going up</button><button data-d="down">▼ Going down</button></div>
+          <div class="field"><label>By when?</label>
+            <div class="seg" id="pr-when"><button data-h="1h">1 hour</button><button data-h="4h">4 hours</button><button data-h="1d" class="on">1 day</button><button data-h="3d">3 days</button><button data-h="1w">1 week</button></div></div>
+          <div class="field"><label for="pr-target">Target price <span class="muted" style="font-weight:400">(optional)</span></label>
+            <input id="pr-target" type="number" step="any" min="0" placeholder="Click the chart, or type it">
+            <span class="hint bonly">Harder, because the price has to reach it. Leave it empty to only guess up or down.</span></div>
+          <p id="pr-say" aria-live="polite"></p>
+          <div class="actions" style="margin-top:0"><button class="btn primary" id="pr-go" disabled>Place prediction</button><button class="btn ghost" id="pr-clear">Clear</button></div>
+        </div>
         <div class="card">
           <h3>What the chart says</h3>
           <div id="ch-read" class="muted">Pick a market.</div>
@@ -621,7 +651,7 @@ $("#f-market").onchange = $("#f-score").onchange = loadAlerts; $("#lb-market").o
 
 
 // ================================================================ new: layout, prefs, home, charts, strategies, assistant
-const TITLES = {home:"Home", charts:"Charts", strategies:"My strategies", assistant:"Assistant", learn:"Learn",
+const TITLES = {home:"Home", charts:"Charts & predictions", strategies:"My strategies", assistant:"Assistant", learn:"Learn",
   alerts:"Alerts", watch:"Watchlist", stats:"Signal results", paper:"Paper portfolio", live:"Live trading (MT5 demo)",
   traders:"Traders", status:"Status"};
 function go(tab){
@@ -710,11 +740,17 @@ function fillKeySelects(){
 }
 
 // ---------------------------------------------------------------- charts
-const chart = {key:null, tf:"1h", strat:"", data:null, hover:null};
-function openChart(key){ chart.key = key; go("charts") }
-$("#ch-key").onchange = e => { chart.key = e.target.value; loadChart() };
+// view = candles on screen, off = how many of the newest are scrolled off to the right, tall, lift = vertical stretch and shift
+const chart = {key:null, tf:"1h", strat:"", data:null, hover:null, view:90, off:0, tall:1, lift:0};
+const TF_SEC = {"5m":300, "15m":900, "1h":3600, "4h":14400, "1d":86400};
+const HZ = {"1h":["1 hour",3600], "4h":["4 hours",14400], "1d":["1 day",86400], "3d":["3 days",259200], "1w":["1 week",604800]};
+const draft = {dir:null, hz:"1d", target:null};
+let preds = {predictions:[], stats:null};
+function setMarket(key){ if(key !== chart.key){ chart.off = 0; chart.tall = 1; chart.lift = 0; draft.dir = draft.target = null; $("#pr-target").value = "" } chart.key = key }
+function openChart(key){ setMarket(key); go("charts") }
+$("#ch-key").onchange = e => { setMarket(e.target.value); loadChart() };
 document.querySelectorAll("#ch-tf button").forEach(b => b.onclick = () => {
-  chart.tf = b.dataset.tf; document.querySelectorAll("#ch-tf button").forEach(x => x.classList.toggle("on", x===b)); loadChart() });
+  chart.tf = b.dataset.tf; document.querySelectorAll("#ch-tf button").forEach(x => x.classList.toggle("on", x===b)); chart.off = 0; chart.tall = 1; chart.lift = 0; loadChart() });
 ["#ov-sma20","#ov-sma50","#ov-bb"].forEach(s => $(s).onchange = () => drawChart());
 $("#ch-strat").onchange = e => { chart.strat = e.target.value; loadChart() };
 document.querySelectorAll("[data-chartq]").forEach(b => b.onclick = () => {
@@ -732,12 +768,90 @@ async function loadChart(){
     $("#ch-strat").innerHTML = `<option value="">Show my strategy's trades: none</option>` + st.strategies.map(s => `<option value="${s.id}">Trades of: ${esc(s.name)}</option>`).join("");
     $("#ch-strat").value = cur;
   }catch(e){}
-  chart.data = await api(`/api/bars?key=${encodeURIComponent(chart.key)}&tf=${chart.tf}${chart.strat?`&strategy_id=${chart.strat}`:""}`);
-  const r = chart.data.read;
+  preds = await api("/api/predictions");
+  await loadBars(); renderPreds();
+  // then top up to the price right now, since scans are minutes apart
+  const key = chart.key;
+  try{ if((await post(`/api/bars/refresh?key=${encodeURIComponent(key)}`, {})).updated && key===chart.key && current==="charts") await loadBars() }catch(e){}
+}
+
+async function loadBars(){
+  const want = chart.key + chart.tf + chart.strat;
+  const data = await api(`/api/bars?key=${encodeURIComponent(chart.key)}&tf=${chart.tf}${chart.strat?`&strategy_id=${chart.strat}`:""}`);
+  if(want !== chart.key + chart.tf + chart.strat) return;      // they moved on while this was loading
+  chart.data = data;
+  const r = data.read;
   $("#ch-read").innerHTML = (r.items||[]).map(i => `<div class="read-item"><b>${esc(i.label)}</b><span>${esc(i.value)}</span><p>${esc(i.why)}</p></div>`).join("")
     + `<p class="muted" style="font-size:14px;margin:10px 0 0">${esc(r.summary)}</p>`;
-  drawChart();
+  sayDraft(); drawChart();
 }
+
+// ---------------------------------------------------------------- predictions
+const lastPrice = () => { const c = chart.data?.key===chart.key ? chart.data.candles : []; return c.length ? c[c.length-1][4] : null };
+const labelOf = key => watchRows.find(r => r.key===key)?.label || key.split(":").slice(1).join(":");
+const when = iso => new Date(iso).toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+
+function draftProblem(){
+  const p = lastPrice();
+  if(p == null) return "No price yet for this market. Wait for the next scan.";
+  if(!draft.dir) return "Pick up or down, or click a price on the chart.";
+  if(draft.target != null && (draft.dir==="up" ? draft.target <= p : draft.target >= p))
+    return `For "${draft.dir}", the target must be ${draft.dir==="up"?"above":"below"} the price now (${fmtp(p)}).`;
+  if(draft.target != null && Math.abs(draft.target/p-1) > .5) return `That target is more than 50% away from the price now (${fmtp(p)}). Check the number.`;
+  return null;
+}
+function sayDraft(){
+  document.querySelectorAll("#pr-dir button").forEach(b => { b.classList.toggle("on", b.dataset.d===draft.dir); b.setAttribute("aria-pressed", b.dataset.d===draft.dir) });
+  document.querySelectorAll("#pr-when button").forEach(b => b.classList.toggle("on", b.dataset.h===draft.hz));
+  const bad = draftProblem(), by = when(Date.now() + HZ[draft.hz][1]*1000);
+  $("#pr-go").disabled = !!bad;
+  $("#pr-say").className = bad ? "muted" : "";
+  $("#pr-say").innerHTML = bad ? esc(bad) : draft.target == null
+    ? `${esc(labelOf(chart.key))} will be <b>${draft.dir==="up"?"higher":"lower"}</b> than ${fmtp(lastPrice())} at ${by}.`
+    : `${esc(labelOf(chart.key))} will touch <b>${fmtp(draft.target)}</b> (${pct((draft.target/lastPrice()-1)*100)}) before ${by}.`;
+}
+function setDraft(d){ Object.assign(draft, d); sayDraft(); drawChart() }
+function setTarget(v){      // a price above or below the last one also says which way they mean
+  const p = lastPrice(); if(p == null) return;
+  setDraft({target:v, dir: v==null || v===p ? draft.dir : v > p ? "up" : "down"});
+}
+document.querySelectorAll("#pr-dir button").forEach(b => b.onclick = () => {
+  const keep = draft.target != null && (b.dataset.d==="up") === (draft.target > lastPrice());
+  if(!keep) $("#pr-target").value = "";
+  setDraft({dir:b.dataset.d, target: keep ? draft.target : null}) });
+document.querySelectorAll("#pr-when button").forEach(b => b.onclick = () => setDraft({hz:b.dataset.h}));
+$("#pr-target").oninput = e => { const v = parseFloat(e.target.value); setTarget(v > 0 ? v : null) };
+$("#pr-clear").onclick = () => { $("#pr-target").value = ""; setDraft({dir:null, target:null}) };
+$("#pr-go").onclick = async () => {
+  await busy($("#pr-go"), async () => {
+    const r = await post("/api/predictions", {instrument_key:chart.key, direction:draft.dir, horizon:draft.hz, target:draft.target});
+    toast(`Prediction placed. It starts at ${fmtp(r.start_price)} and ends ${when(r.due_at)}.`
+      + (r.market_closed ? " This market looks closed now, so it may be scored when trading starts again." : ""));
+    $("#pr-target").value = ""; draft.dir = draft.target = null; chart.off = 0;
+    preds = await api("/api/predictions"); await loadBars(); renderPreds();
+  });
+  sayDraft();
+};
+
+const PR_RESULT = {right:["good","✓ Right"], wrong:["bad","✗ Wrong"], flat:["","No change"], void:["","Not scored"]};
+function renderPreds(){
+  const s = preds.stats, rows = preds.predictions;
+  $("#pr-score").textContent = !s || !s.scored ? "" : `· ${s.right} right out of ${s.scored} (${Math.round(s.hit_rate*100)}%)`
+    + (s.enough ? ". Guessing up or down at random gets about half right." : `. Under ${s.min_sample} is too few to tell skill from luck.`);
+  if(!rows.length){ $("#pr-table").innerHTML = `<tr><td class="muted">None yet. Place your first one with the panel on the right, and it shows up here and on the chart.</td></tr>`; return }
+  $("#pr-table").innerHTML = `<tr><th>Market</th><th>You said</th><th class="n">Start</th><th class="n">End</th><th>Result</th></tr>` + rows.map(p => {
+    const late = p.status==="open" && new Date(p.due_at) < new Date(), [cls, lbl] = PR_RESULT[p.status] || ["","Open"];
+    return `<tr data-key="${esc(p.instrument_key)}"><td><b>${esc(labelOf(p.instrument_key))}</b></td>
+      <td><span class="${p.direction}">${p.direction==="up"?"▲ Up":"▼ Down"}</span>${p.target?` to ${fmtp(p.target)}`:""}<small>${t(p.created_at)} to ${t(p.due_at)}</small></td>
+      <td class="n">${fmtp(p.start_price)}</td><td class="n">${fmtp(p.end_price)}<small>${p.move_pct==null?"":pct(p.move_pct)}</small></td>
+      <td><span class="chip ${cls}">${lbl}</span>${late?`<small>Waiting for the next price</small>`:p.status==="void"?`<small>The app was off too long</small>`:""}
+        ${p.can_cancel?`<button class="btn ghost" data-cancel="${p.id}" style="padding:3px 10px;font-size:13px;margin-left:6px">Cancel</button>`:""}</td></tr>` }).join("");
+}
+$("#pr-table").onclick = async e => {
+  const c = e.target.closest("[data-cancel]");
+  if(c){ await busy(c, () => api(`/api/predictions/${c.dataset.cancel}`, {method:"DELETE"})); preds = await api("/api/predictions"); renderPreds(); drawChart(); return }
+  const r = e.target.closest("[data-key]"); if(r){ openChart(r.dataset.key) }
+};
 
 function sma(v, n){ const out = Array(v.length).fill(null); let s = 0; for(let i=0;i<v.length;i++){ s += v[i]; if(i>=n) s -= v[i-n]; if(i>=n-1) out[i] = s/n } return out }
 function stdev(v, n, m){ return v.map((_,i) => { if(m[i]==null) return null; let s=0; for(let j=i-n+1;j<=i;j++) s += (v[j]-m[i])**2; return Math.sqrt(s/(n-1)) }) }
@@ -755,18 +869,34 @@ function drawChart(){
   const muted = css("--muted"), line = css("--line"), up = css("--up"), down = css("--down"), text = css("--text");
   g.font = "12px " + getComputedStyle(document.body).fontFamily;
   if(!d || !d.candles.length){ g.fillStyle = muted; g.fillText("No prices yet for this market. Wait for a scan.", 16, 30); $("#ch-legend").innerHTML = ""; return }
-  const cd = d.candles, n = cd.length, cl = cd.map(k => k[4]);
-  const s20 = sma(cl, 20), s50 = sma(cl, 50), sd = stdev(cl, 20, s20), rsi = rsiCalc(cl);
-  const bbU = s20.map((m,i) => m==null?null:m+2*sd[i]), bbL = s20.map((m,i) => m==null?null:m-2*sd[i]);
+  // averages use every candle; only the visible window is drawn
+  const all = d.candles, N = all.length, acl = all.map(k => k[4]), sec = TF_SEC[chart.tf];
+  chart.view = Math.max(Math.min(12, N), Math.min(N, chart.view)); chart.off = Math.max(0, Math.min(N-chart.view, chart.off));
+  const off = Math.round(chart.off), to = N - off, from = Math.max(0, to - Math.round(chart.view)), cut = a => a.slice(from, to);
+  const a20 = sma(acl, 20), asd = stdev(acl, 20, a20);
+  const cd = cut(all), n = cd.length, cl = cut(acl), s20 = cut(a20), s50 = cut(sma(acl, 50)), rsi = cut(rsiCalc(acl));
+  const bbU = cut(a20.map((m,i) => m==null?null:m+2*asd[i])), bbL = cut(a20.map((m,i) => m==null?null:m-2*asd[i]));
+  const mine = preds.predictions.filter(p => p.instrument_key===chart.key && p.status!=="void");
+  const lastT = all[N-1][0], ghost = draft.dir && !draftProblem() ? {direction:draft.dir, target:draft.target, start_price:acl[N-1], status:"draft",
+    from:lastT, until:lastT + HZ[draft.hz][1]} : null;
+  const marks = mine.map(p => ({...p, from:Date.parse(p.start_ts)/1000, until:Date.parse(p.status==="open" ? p.due_at : p.end_ts)/1000}))
+    .concat(ghost || []).filter(p => p.from <= cd[n-1][0]+sec && p.until >= cd[0][0]);
+  // empty space on the right for predictions that end in the future
+  const ahead = off ? 0 : Math.max(0, ...marks.filter(p => p.status==="open"||p.status==="draft").map(p => (p.until-lastT)/sec));
+  const fut = ahead ? Math.ceil(Math.min(ahead+2, Math.max(8, chart.view*0.4))) : 0;
   const show = {s20:$("#ov-sma20").checked, s50:$("#ov-sma50").checked, bb:$("#ov-bb").checked};
   const R = 74, L = 6, B = 22, gap = 10, ph = (H-B-2*gap)*0.66, vh = (H-B-2*gap)*0.13, rh = (H-B-2*gap)*0.21;
-  const pTop = 4, vTop = pTop+ph+gap, rTop = vTop+vh+gap, pw = W-L-R, step = pw/n, bw = Math.max(1, Math.min(14, step*0.68));
+  const pTop = 4, vTop = pTop+ph+gap, rTop = vTop+vh+gap, pw = W-L-R, step = pw/(n+fut), bw = Math.max(1, Math.min(14, step*0.68));
   const X = i => L + (i+0.5)*step;
   let lo = Infinity, hi = -Infinity;
   cd.forEach((k,i) => { lo = Math.min(lo,k[3]); hi = Math.max(hi,k[2]);
     if(show.bb && bbU[i]!=null){ hi = Math.max(hi,bbU[i]); lo = Math.min(lo,bbL[i]) } });
+  // make room for targets, unless one is so far away that the candles would be squashed
+  const span = hi-lo; marks.forEach(p => { if(p.target && p.target < hi+span && p.target > lo-span){ hi = Math.max(hi,p.target); lo = Math.min(lo,p.target) } });
   const pad = (hi-lo)*0.06 || 1; lo -= pad; hi += pad;
+  const mid = (hi+lo)/2, half = (hi-lo)/2/chart.tall; lo = mid-half + chart.lift*half*2; hi = lo + half*2;
   const Y = v => pTop + (hi-v)/(hi-lo)*ph;
+  chart.geo = {L, pw, ph, step, n, N, from, priceAt: y => y > pTop && y < pTop+ph ? hi - (y-pTop)/ph*(hi-lo) : null};
   // grid + price axis
   g.strokeStyle = line; g.lineWidth = 1; g.fillStyle = muted; g.textAlign = "left"; g.textBaseline = "middle";
   for(let k=0;k<=5;k++){ const v = lo + (hi-lo)*k/5, y = Y(v); g.beginPath(); g.moveTo(L,y); g.lineTo(L+pw,y); g.stroke(); g.fillText(fmtp(v), L+pw+8, y) }
@@ -778,15 +908,18 @@ function drawChart(){
   // overlays
   const path = (arr, col, w=2, top=Y) => { g.beginPath(); let on=false; arr.forEach((v,i) => { if(v==null){on=false;return} on ? g.lineTo(X(i),top(v)) : g.moveTo(X(i),top(v)); on=true });
     g.strokeStyle = col; g.lineWidth = w; g.stroke() };
-  if(show.bb){ g.setLineDash([4,4]); path(bbU, css("--s4"), 1.5); path(bbL, css("--s4"), 1.5); g.setLineDash([]) }
-  // candles
+  // candles and averages, kept inside the price area when stretched
+  g.save(); g.beginPath(); g.rect(L, pTop, pw, ph); g.clip();
   cd.forEach((k,i) => { const col = k[4]>=k[1] ? up : down; g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 1;
     g.beginPath(); g.moveTo(X(i), Y(k[2])); g.lineTo(X(i), Y(k[3])); g.stroke();
     const y1 = Y(Math.max(k[1],k[4])), y2 = Y(Math.min(k[1],k[4])); g.fillRect(X(i)-bw/2, y1, bw, Math.max(1, y2-y1)) });
+  if(show.bb){ g.setLineDash([4,4]); path(bbU, css("--s4"), 1.5); path(bbL, css("--s4"), 1.5); g.setLineDash([]) }
   if(show.s20) path(s20, css("--s1"));
   if(show.s50) path(s50, css("--s2"));
+  g.restore();
   // last price tag
-  const lastY = Y(cl[n-1]), lastCol = cl[n-1] >= cd[n-1][1] ? up : down;
+  drawMarks(g, {marks, cd, n, off, sec, X, Y, L, pw, pTop, ph, up, down, muted});
+  const lastY = Math.max(pTop+10, Math.min(pTop+ph-10, Y(cl[n-1]))), lastCol = cl[n-1] >= cd[n-1][1] ? up : down;
   g.fillStyle = lastCol; g.fillRect(L+pw+2, lastY-10, R-4, 20); g.fillStyle = "#fff"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(fmtp(cl[n-1]), L+pw+8, lastY);
   // volume
   const vmax = Math.max(...cd.map(k => k[5])) || 1;
@@ -798,32 +931,99 @@ function drawChart(){
   g.strokeStyle = line; [30,70].forEach(v => { g.beginPath(); g.moveTo(L,RY(v)); g.lineTo(L+pw,RY(v)); g.stroke(); g.fillStyle = muted; g.fillText(String(v), L+pw+8, RY(v)) });
   path(rsi, css("--s3"), 1.8, RY); g.fillStyle = muted; g.fillText("RSI", L+pw+8, rTop+6);
   // markers: scanner alerts and strategy trades
-  const idxOf = iso => { const t = new Date(iso).getTime()/1000; let j = 0; while(j < n-1 && cd[j+1][0] <= t) j++; return t < cd[0][0] ? -1 : j };
+  g.save(); g.beginPath(); g.rect(L, pTop, pw+6, ph); g.clip();
+  const idxOf = iso => { const t = new Date(iso).getTime()/1000; let j = 0; while(j < n-1 && cd[j+1][0] <= t) j++; return t < cd[0][0] || (off && t >= cd[n-1][0]+sec) ? -1 : j };
   (d.alerts||[]).forEach(a => { const i = idxOf(a.detected_at); if(i<0) return; const y = Y(cd[i][2]) - 12;
     g.fillStyle = css("--warn"); g.beginPath(); g.arc(X(i), y, 5, 0, 7); g.fill() });
-  (d.trades||[]).forEach(t => { const i = idxOf(t.entry_ts), j = idxOf(t.exit_ts); if(i<0) return;
+  (d.trades||[]).forEach(t => { const i = idxOf(t.entry_ts), x = idxOf(t.exit_ts), j = x<0 ? n-1 : x; if(i<0) return;
     const win = t.ret_pct >= 0, yE = Y(t.entry), yX = Y(t.exit);
     g.strokeStyle = win ? up : down; g.lineWidth = 1.5; g.setLineDash([3,3]); g.beginPath(); g.moveTo(X(i), yE); g.lineTo(X(Math.max(i,j)), yX); g.stroke(); g.setLineDash([]);
     g.fillStyle = css("--accent"); g.beginPath(); g.moveTo(X(i), yE-7); g.lineTo(X(i)-6, yE+5); g.lineTo(X(i)+6, yE+5); g.closePath(); g.fill();
-    if(t.exit_reason !== "open"){ g.fillStyle = win ? up : down; g.fillRect(X(Math.max(i,j))-4, yX-4, 8, 8) } });
+    if(t.exit_reason !== "open" && x >= 0){ g.fillStyle = win ? up : down; g.fillRect(X(Math.max(i,j))-4, yX-4, 8, 8) } });
   // crosshair
-  const hv = chart.hover;
+  const hv = chart.hover; g.restore();
   if(hv != null && hv >= 0 && hv < n){
     g.strokeStyle = muted; g.lineWidth = 1; g.setLineDash([3,3]); g.beginPath(); g.moveTo(X(hv), pTop); g.lineTo(X(hv), rTop+rh); g.stroke(); g.setLineDash([]);
   }
-  const k = cd[hv ?? n-1], i = hv ?? n-1, prev = i ? cd[i-1][4] : k[1], dt = new Date(k[0]*1000);
+  const k = cd[hv ?? n-1], i = hv ?? n-1, prev = i+from ? all[i+from-1][4] : k[1], dt = new Date(k[0]*1000);
   const sw = (col, lbl) => `<span><i style="background:${col}"></i>${lbl}</span>`;
   $("#ch-legend").innerHTML = `<span style="color:${text}">${dt.toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}</span>
     <span>Open <b style="color:${text}">${fmtp(k[1])}</b></span><span>High <b style="color:${text}">${fmtp(k[2])}</b></span><span>Low <b style="color:${text}">${fmtp(k[3])}</b></span><span>Close <b style="color:${text}">${fmtp(k[4])}</b> ${pct((k[4]/prev-1)*100)}</span>
     <span>RSI <b style="color:${text}">${rsi[i]==null?"-":rsi[i].toFixed(0)}</b></span>
     ${show.s20?sw(css("--s1"),"SMA 20 "+fmtp(s20[i])):""}${show.s50?sw(css("--s2"),"SMA 50 "+fmtp(s50[i])):""}${show.bb?sw(css("--s4"),"Bollinger"):""}
     ${(d.alerts||[]).length?`<span><i style="background:var(--warn);height:9px;width:9px;border-radius:50%"></i>scanner alert</span>`:""}
-    ${(d.trades||[]).length?`<span><i style="background:var(--accent);height:9px;width:9px"></i>strategy entry, ■ exit (green win / red loss)</span>`:""}`;
+    ${(d.trades||[]).length?`<span><i style="background:var(--accent);height:9px;width:9px"></i>strategy entry, ■ exit (green win / red loss)</span>`:""}
+    ${marks.length?`<span><i style="background:var(--s4);height:9px;width:9px;border-radius:50%"></i>your prediction</span>`:""}`;
 }
-$("#chart").addEventListener("mousemove", e => { const d = chart.data; if(!d || !d.candles.length) return;
-  const r = e.target.getBoundingClientRect(), pw = r.width-6-74, i = Math.floor((e.clientX-r.left-6)/(pw/d.candles.length));
-  chart.hover = Math.max(0, Math.min(d.candles.length-1, i)); drawChart() });
-$("#chart").addEventListener("mouseleave", () => { chart.hover = null; drawChart() });
+
+// Each prediction: a dot where it started, a dashed line to where you said it would go, and how it ended.
+function drawMarks(g, {marks, cd, n, off, sec, X, Y, L, pw, pTop, ph, up, down, muted}){
+  const edge = L+pw-2, clampY = y => Math.max(pTop+8, Math.min(pTop+ph-8, y));
+  const xAt = ts => { if(ts >= cd[n-1][0]) return Math.min(edge, X(n-1 + (off ? 0 : (ts-cd[n-1][0])/sec)));
+    let i = 0; while(i < n-1 && cd[i+1][0] <= ts) i++; return X(i) };
+  g.save(); g.beginPath(); g.rect(L, pTop, pw, ph); g.clip(); g.font = "600 12px " + getComputedStyle(document.body).fontFamily; g.textBaseline = "middle";
+  marks.forEach(p => {
+    const live = p.status==="open" || p.status==="draft", isUp = p.direction==="up", col = css("--s4"), side = isUp ? up : down;
+    const x1 = xAt(p.from), x2 = Math.max(x1+10, xAt(p.until)), y1 = clampY(Y(p.start_price));
+    const y2 = p.target ? clampY(Y(p.target)) : clampY(y1 + (isUp ? -1 : 1)*Math.min(70, ph*0.2));
+    g.globalAlpha = live ? 1 : .75;
+    if(live){ g.save(); g.globalAlpha = .12; g.fillStyle = side; g.fillRect(x1, Math.min(y1,y2), x2-x1, Math.abs(y2-y1)); g.restore() }
+    g.strokeStyle = col; g.lineWidth = 2;
+    g.setLineDash([2,4]); g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y1); g.stroke();                 // start price
+    if(live || p.target){ g.setLineDash([7,4]); g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke() }
+    if(p.target){ g.setLineDash([]); g.strokeStyle = side; g.beginPath(); g.moveTo(x1,y2); g.lineTo(x2,y2); g.stroke() }
+    g.setLineDash([]); g.fillStyle = col; g.beginPath(); g.arc(x1, y1, 5, 0, 7); g.fill();
+    const res = {right:["✓",up], wrong:["✗",down], flat:["–",muted]}[p.status];
+    const tag = (txt, bg, x, y) => { const w = g.measureText(txt).width+12; x = Math.max(L+2, Math.min(edge-w, x));
+      g.fillStyle = bg; g.beginPath(); g.roundRect(x, y-10, w, 20, 6); g.fill(); g.fillStyle = "#fff"; g.textAlign = "left"; g.fillText(txt, x+6, y) };
+    if(live) tag(`${isUp?"▲":"▼"} ${p.target ? fmtp(p.target) : isUp ? "Up" : "Down"}`, side, x2-40, clampY(y2 + (isUp?-14:14)));
+    else tag(`${isUp?"▲":"▼"} ${res[0]}`, res[1], x2-12, clampY(Y(p.end_price) + (isUp?-16:16)));
+  });
+  g.restore();
+}
+// zoom keeps the candle under the mouse in place; the buttons and keys keep the right edge in place
+function zoom(f, x){
+  const G = chart.geo; if(!G) return;
+  const was = chart.view; chart.view = Math.max(Math.min(12, G.N), Math.min(G.N, was*f));
+  if(x != null) chart.off += (was-chart.view) * (1 - Math.max(0, Math.min(1, (x-G.L)/(G.step*G.n))));
+  drawChart();
+}
+function latest(){ chart.off = 0; chart.view = 90; chart.tall = 1; chart.lift = 0; drawChart() }
+$("#ch-in").onclick = () => zoom(1/1.4); $("#ch-out").onclick = () => zoom(1.4); $("#ch-now").onclick = latest;
+$("#chart").addEventListener("wheel", e => { if(!chart.geo) return; e.preventDefault(); chart.hover = null;
+  const px = e.deltaMode ? 30 : 1, dx = (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX)*px, dy = e.deltaY*px;
+  if(e.shiftKey || Math.abs(dx) > Math.abs(dy)){ chart.off -= dx/chart.geo.step; drawChart() }      // sideways = scroll
+  else zoom(Math.exp(Math.max(-150, Math.min(150, dy))*0.002), atPointer(e)[0]) }, {passive:false});
+document.addEventListener("keydown", e => {
+  if(current !== "charts" || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  const move = {ArrowLeft:.1, ArrowRight:-.1, PageUp:.9, PageDown:-.9}[e.key];
+  if(move){ chart.off += Math.sign(move)*Math.max(1, Math.abs(move)*chart.view); drawChart() }
+  else if(e.key==="+" || e.key==="=") zoom(1/1.4); else if(e.key==="-") zoom(1.4);
+  else if(e.key==="End") latest(); else if(e.key==="Home"){ chart.off = Infinity; drawChart() } else return;
+  e.preventDefault() });
+// hover reads a candle, dragging scrolls back in time, a click sets the target price
+let grab = null;
+const atPointer = e => { const r = $("#chart").getBoundingClientRect(); return [e.clientX-r.left, e.clientY-r.top] };
+const onPrices = e => !!chart.geo && atPointer(e)[0] > chart.geo.L + chart.geo.pw;
+$("#chart").addEventListener("pointerdown", e => { if(e.button || !chart.geo || !chart.data?.candles.length) return;
+  grab = {x:e.clientX, y:e.clientY, off:chart.off, tall:chart.tall, lift:chart.lift, moved:false, axis:onPrices(e)}; $("#chart").setPointerCapture(e.pointerId) });
+$("#chart").addEventListener("pointermove", e => { const G = chart.geo; if(!G || !chart.data?.candles.length) return;
+  const dy = grab ? e.clientY-grab.y : 0;
+  if(grab?.axis){ grab.moved = true; chart.hover = null; chart.tall = Math.max(.3, Math.min(12, grab.tall*Math.exp(-dy/150))); chart.lift = grab.lift*chart.tall/grab.tall }
+  else if(grab && (grab.moved || Math.abs(e.clientX-grab.x) > 5 || Math.abs(dy) > 5)){ grab.moved = true; $("#chart").classList.add("drag"); chart.hover = null;
+    chart.off = grab.off + (e.clientX-grab.x)/G.step;
+    if(chart.tall !== 1) chart.lift = Math.max(-chart.tall, Math.min(chart.tall, grab.lift + dy/G.ph)) }      // stretched: drag up and down too
+  else if(onPrices(e)){ chart.hover = null; $("#chart").style.cursor = "ns-resize"; drawChart(); return }
+  else chart.hover = Math.max(0, Math.min(G.n-1, Math.floor((atPointer(e)[0]-G.L)/G.step)));
+  $("#chart").style.cursor = ""; drawChart() });
+$("#chart").addEventListener("dblclick", e => { if(onPrices(e)){ chart.tall = 1; chart.lift = 0; drawChart() } });
+$("#chart").addEventListener("pointerup", e => { const g = grab; grab = null; $("#chart").classList.remove("drag");
+  if(!g || g.moved || g.axis) return;
+  const v = chart.geo.priceAt(atPointer(e)[1]), p = lastPrice(); if(v == null || p == null) return;
+  const tidy = +v.toFixed(Math.abs(p) < 10 ? 5 : Math.abs(p) < 1000 ? 2 : 0);
+  $("#pr-target").value = tidy; setTarget(tidy) });
+$("#chart").addEventListener("pointercancel", () => { grab = null; $("#chart").classList.remove("drag") });
+$("#chart").addEventListener("pointerleave", () => { chart.hover = null; if(!grab) drawChart() });
 window.addEventListener("resize", () => { if(current==="charts") drawChart() });
 
 // ---------------------------------------------------------------- strategies
